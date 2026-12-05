@@ -49,13 +49,16 @@ accuracy), "mse", "logscore", or "probability". If left \code{NULL} (the
 default) the metric is auto-selected: out-of-bag backends ("forest" and
 "ferns") at \code{leaveout = 0} use "rate" (the out-of-bag classification
 accuracy rate), and every other case uses the softer, recommended
-"probability". Pass an explicit value to override.}
+"probability". Pass an explicit value to override. A function taking the
+matrix of predicted class probabilities and the treatment factor, and
+returning a single number (larger meaning better classification), may also
+be supplied.}
 
 \item{ensemble.metric}{Which test statistic to use for an ensemble classifier composed of all of the individual classifiers. Can be "vote", "mean.mse", "mean.log", or "mean.prob" (default, recommended).}
 
 \item{paired}{Do a paired permutation test. The data Z must be ordered such that the first observation with T==1 is paired with the first observation with T==2, the second observation with T==1 is paired with the second observation with T==2, etc. This can be accomplished by either letting the first n/2 rows be the treatment observations, and last n/2 rows being the control observations (in the same order), or by using the first two rows for the first pair, the second two rows for the second pair, etc.}
 
-\item{clusters}{Optional vector of cluster identifiers (same length as \code{T}). When provided, permutations shuffle treatment labels at the cluster level rather than the individual level. Treatment must be constant within each cluster. Cannot be used together with \code{paired}. When \code{blocks} is also given, each cluster must lie within a single block.}
+\item{clusters}{Optional vector of cluster identifiers (same length as \code{T}). When provided, permutations shuffle treatment labels at the cluster level rather than the individual level. Treatment must be constant within each cluster. Cannot be used together with \code{paired}. When \code{blocks} is also given, each cluster must lie within a single block. When clusters differ in size, the number of treated units varies across permutations; the test remains valid, but how readily it rejects then depends on how balanced the realized arm sizes are.}
 
 \item{blocks}{Optional vector of block identifiers (same length as \code{T}). When provided, permutations are restricted to within each block. Cannot be used together with \code{paired}.}
 
@@ -95,7 +98,8 @@ For \code{class.methods = "forest"}, any argument accepted by
 \code{ranger::ranger} may additionally be supplied (e.g. \code{splitrule},
 \code{num.random.splits}, \code{min.node.size}, \code{sample.fraction},
 \code{replace}); keys not recognized by \code{ranger} are ignored for the
-forest backend. The forest backend defaults to 100 extremely-randomized trees
+forest backend, and \code{formula}, \code{data}, \code{x}, \code{y},
+\code{probability} and \code{num.threads} are set internally. The forest backend defaults to 100 extremely-randomized trees
 (\code{splitrule = "extratrees"}, \code{num.random.splits = 1}); it
 automatically falls back to \code{splitrule = "gini"} when the data contain
 missing values (extratrees cannot handle \code{NA}) and the user has not set a

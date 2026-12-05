@@ -101,7 +101,9 @@ score distributions compared between treatment arms (control vs treated);
 "effects" shows the treatment effect estimates (only when \code{Y} was
 supplied). "all" resolves to all available panels.}
 
-\item{combined}{Logical. If TRUE, displays all three plots in a combined panel. Default is TRUE.}
+\item{combined}{Logical. If TRUE (the default), the selected panels are returned as a
+single combined plot (requires \code{patchwork}). If FALSE, they are returned as a
+named list of ggplot objects, or a single ggplot when only one panel is selected.}
 
 \item{breaks}{Number of breaks for histograms. Default is 25.}
 }

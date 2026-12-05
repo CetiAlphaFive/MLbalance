@@ -31,7 +31,10 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #'   default) the metric is auto-selected: out-of-bag backends ("forest" and
 #'   "ferns") at \code{leaveout = 0} use "rate" (the out-of-bag classification
 #'   accuracy rate), and every other case uses the softer, recommended
-#'   "probability". Pass an explicit value to override.
+#'   "probability". Pass an explicit value to override. A function taking the
+#'   matrix of predicted class probabilities and the treatment factor, and
+#'   returning a single number (larger meaning better classification), may also
+#'   be supplied.
 #' @param ensemble.metric Which test statistic to use for an ensemble classifier composed of all of the individual classifiers. Can be "vote", "mean.mse", "mean.log", or "mean.prob" (default, recommended).
 #' @param paired Do a paired permutation test. The data Z must be ordered such that the first observation with T==1 is paired with the first observation with T==2, the second observation with T==1 is paired with the second observation with T==2, etc. This can be accomplished by either letting the first n/2 rows be the treatment observations, and last n/2 rows being the control observations (in the same order), or by using the first two rows for the first pair, the second two rows for the second pair, etc.
 #' @param perm.N The number of permutations.
@@ -61,14 +64,15 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #'   \code{ranger::ranger} may additionally be supplied (e.g. \code{splitrule},
 #'   \code{num.random.splits}, \code{min.node.size}, \code{sample.fraction},
 #'   \code{replace}); keys not recognized by \code{ranger} are ignored for the
-#'   forest backend. The forest backend defaults to 100 extremely-randomized trees
+#'   forest backend, and \code{formula}, \code{data}, \code{x}, \code{y},
+#'   \code{probability} and \code{num.threads} are set internally. The forest backend defaults to 100 extremely-randomized trees
 #'   (\code{splitrule = "extratrees"}, \code{num.random.splits = 1}); it
 #'   automatically falls back to \code{splitrule = "gini"} when the data contain
 #'   missing values (extratrees cannot handle \code{NA}) and the user has not set a
 #'   splitrule. \code{write.forest} is managed automatically and cannot be
 #'   overridden: it is \code{FALSE} when \code{leaveout = 0} (the out-of-bag path
 #'   stores no forest) and \code{TRUE} otherwise.
-#' @param clusters Optional vector of cluster identifiers (same length as \code{T}). When provided, permutations shuffle treatment labels at the cluster level rather than the individual level. Treatment must be constant within each cluster. Cannot be used together with \code{paired}. When \code{blocks} is also given, each cluster must lie within a single block.
+#' @param clusters Optional vector of cluster identifiers (same length as \code{T}). When provided, permutations shuffle treatment labels at the cluster level rather than the individual level. Treatment must be constant within each cluster. Cannot be used together with \code{paired}. When \code{blocks} is also given, each cluster must lie within a single block. When clusters differ in size, the number of treated units varies across permutations; the test remains valid, but how readily it rejects then depends on how balanced the realized arm sizes are.
 #' @param blocks Optional vector of block identifiers (same length as \code{T}). When provided, permutations are restricted to within each block. Cannot be used together with \code{paired}.
 #'
 #' @return A list containing:
@@ -140,6 +144,8 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
         stop("leaveout must be a single non-negative number.", call. = FALSE)
     if (!is.matrix(Z) && !is.data.frame(Z))
         stop("Z must be a matrix or data frame.", call. = FALSE)
+    if (!is.numeric(perm.N) || length(perm.N) != 1L || is.na(perm.N) || perm.N < 1)
+        stop("perm.N must be a positive integer.", call. = FALSE)
     if (length(T) != nrow(Z))
         stop("T must have the same length as the number of rows of Z.", call. = FALSE)
     if (any(is.na(Z)))
@@ -166,6 +172,11 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
       }
     }
 
+    # The model frames built for training put the treatment in a column named
+    # "T"; rename a covariate of that name so the two cannot be confused.
+    if ("T" %in% colnames(Z))
+        colnames(Z)[colnames(Z) == "T"] <- make.unique(c(colnames(Z), "T.covariate"))[ncol(Z) + 1L]
+
     # rFerns hard limit: unordered factors with >30 levels
     if ("ferns" %in% class.methods && is.data.frame(Z)) {
       high_card <- vapply(Z, function(x) is.factor(x) && !is.ordered(x) && nlevels(x) > 30, logical(1))
@@ -182,6 +193,8 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     # Drop unused factor levels: an empty class would otherwise be scored as a
     # treatment arm (e.g. a multi-arm factor subset to two arms).
     T = droplevels(as.factor(T))
+    if (nlevels(T) < 2L)
+        stop("T must have at least two distinct values.", call. = FALSE)
     set.seed(R.seed)
     train.methods = .gettrainmethods(class.methods, classifier.args, leaveout)
     test.methods = .gettestmethods(class.methods)
@@ -314,6 +327,10 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     nullcombpvaldist = apply(nullpvaldist[, comb.methods, drop = FALSE],
         1, comb.method)
     pval = (sum(nullcombpvaldist <= comb.method(pvals[comb.methods])) + 1) / (perm.N + 1)
+    if (anyNA(pvals))
+        warning("The test statistic is NA for the data or for some permutations, so the p-value is NA. ",
+                "Common causes: too few trees or ferns for every unit to get an out-of-bag prediction, ",
+                "or missing values in Z with a classifier that cannot handle them.", call. = FALSE)
 
     if (length(class.methods) == 1) {
         result <- list(pval = pvals[1], teststat = teststat[1],
@@ -322,7 +339,8 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
             metric_name = metric_name, perm.N = perm.N,
             alpha = alpha, clusters = clusters, blocks = blocks)
     } else {
-        result <- list(pval = pval, teststat = teststat, nulldist = nulldist,
+        result <- list(pval = pval, teststat = stats::setNames(teststat, colnames(nulldist)),
+            nulldist = nulldist,
             pvals = pvals,
             class.methods = class.methods, metric = metric,
             metric_name = metric_name, perm.N = perm.N,

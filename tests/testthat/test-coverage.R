@@ -510,7 +510,7 @@ test_that("fastcpt stores alpha and it affects pass/fail display", {
 
   expect_equal(res$alpha, 0.10)
   # summary should display alpha = 0.10
-  expect_output(summary(res), "0.10")
+  expect_output(summary(res), "alpha = 0.1")
 })
 
 # ============================================================================

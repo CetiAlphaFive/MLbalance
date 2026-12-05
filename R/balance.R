@@ -140,6 +140,15 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
   }
 
   # Input validation
+  if (!is.matrix(X) && !is.data.frame(X))
+    stop("X must be a matrix or data frame.", call. = FALSE)
+  if (ncol(X) < 1)
+    stop("X must have at least one column.", call. = FALSE)
+  if (!is.character(class.method) || length(class.method) != 1L)
+    stop("class.method must be a single string. For an ensemble of classifiers use fastcpt.args = list(class.methods = c(...)).",
+         call. = FALSE)
+  if (!is.null(control) && length(control) != 1L)
+    stop("control must be a single value of W.", call. = FALSE)
   W_levels <- unique(W)
   n_arms <- length(W_levels)
 
@@ -610,14 +619,20 @@ print.balance <- function(x, ...) {
       cat(sprintf("  %-28s %8.4f  (SE: %7.4f)\n", "IPW:", x$ipw$estimate, x$ipw$std.err))
       cat(sprintf("  %-28s %8.4f  (SE: %7.4f)\n", "Outcome-adjusted:", x$oadj$estimate, x$oadj$std.err))
       cat(sprintf("  %-28s %8.4f  (SE: %7.4f)\n", "AIPW:", x$aipw$estimate, x$aipw$std.err))
-      if (isTRUE(x$overlap_flag)) {
-        cat(sprintf("\n  OVERLAP WARNING: %d observations have extreme propensity scores.\n", x$n_extreme))
-      }
     } else {
       cat("  No outcome Y provided: treatment effect estimates skipped.\n")
     }
+    if (isTRUE(x$overlap_flag)) {
+      cat(sprintf("\n  OVERLAP WARNING: %d observations have extreme propensity scores.\n", x$n_extreme))
+    }
   } else {
     cat(sprintf("  Control: '%s'  |  %d treatment arms\n", x$control, length(x$arms)))
+    if (!is.null(x$clusters) || !is.null(x$blocks)) {
+      design_parts <- character(0)
+      if (!is.null(x$clusters)) design_parts <- c(design_parts, sprintf("%d clusters", length(unique(x$clusters))))
+      if (!is.null(x$blocks)) design_parts <- c(design_parts, sprintf("%d blocks", length(unique(x$blocks))))
+      cat(sprintf("  Design:  %s\n", paste(design_parts, collapse = ", ")))
+    }
     status <- ifelse(x$passed, "PASS", "FAIL")
     cat(sprintf("  Balance (joint):  p = %.4f  [%s]\n", x$balance_test$pval, status))
     cat("\n")
@@ -633,6 +648,12 @@ print.balance <- function(x, ...) {
       }
     } else {
       cat("  No outcome Y provided: treatment effect estimates skipped.\n")
+      for (arm in x$arms) {
+        if (isTRUE(x$overlap_flag[[arm]])) {
+          cat(sprintf("  [%s vs %s] OVERLAP WARNING: %d extreme propensity scores\n",
+                      arm, x$control, x$n_extreme[[arm]]))
+        }
+      }
     }
   }
 
@@ -670,13 +691,19 @@ summary.balance <- function(object, ...) {
     }
   }
 
+  # ── Helper: number of propensity scores outside the overlap thresholds ───
+  print_extreme <- function(n_ext) {
+    thr <- if (!is.null(object$overlap.threshold)) object$overlap.threshold else c(0.05, 0.95)
+    cat(sprintf("   Extreme scores:      %d (below %g or above %g)\n", n_ext, thr[1], thr[2]))
+  }
+
   # ── Helper: balance test block (test stats + PS diagnostics) ─────────────
   print_balance_block <- function(bt, ps_real, ps_null, passed, alpha) {
     status <- ifelse(passed, "PASS", "FAIL")
     cat(sprintf("   Classifier:          %s\n", paste(bt$class.methods, collapse = ", ")))
     cat(sprintf("   Permutations:        %d\n", bt$perm.N))
     print_cpt_stats(bt)
-    cat(sprintf("   Alpha:               %.2f\n", alpha))
+    cat(sprintf("   Alpha:               %s\n", format(alpha)))
     cat(sprintf("   Result:              %s\n", status))
     cat("\n")
     cat("   Propensity scores:\n")
@@ -695,6 +722,7 @@ summary.balance <- function(object, ...) {
                 mean(ps_real) - mean(ps_null)))
     cat(sprintf("   Ratio of SDs:        %.4f\n",
                 stats::sd(ps_real) / stats::sd(ps_null)))
+    print_extreme(object$n_extreme)
     cat("\n")
   }
 
@@ -831,7 +859,7 @@ summary.balance <- function(object, ...) {
     cat(sprintf("   Classifier:          %s\n", paste(bt$class.methods, collapse = ", ")))
     cat(sprintf("   Permutations:        %d\n", bt$perm.N))
     print_cpt_stats(bt)
-    cat(sprintf("   Alpha:               %.2f\n", object$alpha))
+    cat(sprintf("   Alpha:               %s\n", format(object$alpha)))
     cat(sprintf("   Result:              %s\n", status))
     cat("\n")
 
@@ -851,6 +879,7 @@ summary.balance <- function(object, ...) {
       cat(sprintf("   %s\n", strrep("-", 40)))
       cat(sprintf("   Diff. in means:      %.4f\n", mean(ps_real) - mean(ps_null)))
       cat(sprintf("   Ratio of SDs:        %.4f\n", stats::sd(ps_real) / stats::sd(ps_null)))
+      print_extreme(object$n_extreme[[arm]])
       cat("\n")
       sec <- sec + 1L
     }
@@ -1057,7 +1086,9 @@ summary.balance <- function(object, ...) {
 #'   "null_dist" shows the classification permutation test null distribution;
 #'   "effects" shows the treatment effect estimates (only when \code{Y} was
 #'   supplied). "all" resolves to all available panels.
-#' @param combined Logical. If TRUE, displays all three plots in a combined panel. Default is TRUE.
+#' @param combined Logical. If TRUE (the default), the selected panels are returned as a
+#'   single combined plot (requires \code{patchwork}). If FALSE, they are returned as a
+#'   named list of ggplot objects, or a single ggplot when only one panel is selected.
 #' @param breaks Number of breaks for histograms. Default is 25.
 #' @param ... Additional arguments (currently unused).
 #' @rdname balance
@@ -1072,10 +1103,6 @@ plot.balance <- function(x, which = "all", combined = TRUE, breaks = 25, ...) {
     stop("Package 'ggdist' is required for plotting.", call. = FALSE)
   }
 
-  if (!requireNamespace("distributional", quietly = TRUE)) {
-    stop("Package 'distributional' is required for plotting.", call. = FALSE)
-  }
-
   # Color palette (consistent across plots)
   col_null <- "#4575B4"      # Blue for null/reference
   col_real <- "#D73027"      # Red-orange for real/observed
@@ -1084,7 +1111,7 @@ plot.balance <- function(x, which = "all", combined = TRUE, breaks = 25, ...) {
 
   # Dynamic x-axis label from metric name
   metric_labels <- c("probability" = "Probability", "rate" = "Classification Rate",
-                      "mse" = "MSE", "logscore" = "Log Score")
+                      "mse" = "Negative MSE", "logscore" = "Log Score")
   mn <- x$balance_test$metric_name
   stat_label <- if (!is.null(mn) && mn %in% names(metric_labels))
     paste("Test Statistic -", metric_labels[mn]) else "Test Statistic"
@@ -1126,12 +1153,16 @@ plot.balance <- function(x, which = "all", combined = TRUE, breaks = 25, ...) {
 
   has_effects <- !is.null(x$dim) && !is.null(x$ipw) && !is.null(x$aipw) && !is.null(x$oadj)
 
-  if (length(which) == 1 && which == "all") {
+  which <- match.arg(which, c("all", "pscores", "null_dist", "effects"), several.ok = TRUE)
+  if ("all" %in% which) {
     which <- if (has_effects) c("pscores", "null_dist", "effects") else c("pscores", "null_dist")
   }
   if ("effects" %in% which && !has_effects) {
     warning("Outcome Y not provided: skipping treatment effect plot.", call. = FALSE)
     which <- setdiff(which, "effects")
+  }
+  if ("effects" %in% which && !requireNamespace("distributional", quietly = TRUE)) {
+    stop("Package 'distributional' is required for the treatment effect plot.", call. = FALSE)
   }
 
   plots <- list()
@@ -1212,8 +1243,8 @@ plot.balance <- function(x, which = "all", combined = TRUE, breaks = 25, ...) {
           title = "B. Classification Permutation Test",
           x = stat_label,
           y = "Density",
-          caption = sprintf("Note: Classifier = %s, alpha = %.2f.%s",
-                            paste(x$balance_test$class.methods, collapse = ", "), x$alpha,
+          caption = sprintf("Note: Classifier = %s, alpha = %s.%s",
+                            paste(x$balance_test$class.methods, collapse = ", "), format(x$alpha),
                             cpt$caption)
         ) +
         ggplot2::scale_x_continuous(limits = c(x_min, x_max), expand = c(0, 0)) +
@@ -1402,9 +1433,9 @@ plot.balance <- function(x, which = "all", combined = TRUE, breaks = 25, ...) {
           title = "B. Joint Classification Permutation Test",
           x = stat_label,
           y = "Density",
-          caption = sprintf("Note: Joint %d-class test. Classifier = %s, alpha = %.2f.%s",
+          caption = sprintf("Note: Joint %d-class test. Classifier = %s, alpha = %s.%s",
                             length(x$arms) + 1L,
-                            paste(x$balance_test$class.methods, collapse = ", "), x$alpha,
+                            paste(x$balance_test$class.methods, collapse = ", "), format(x$alpha),
                             cpt$caption)
         ) +
         ggplot2::scale_x_continuous(limits = c(x_min, x_max), expand = c(0, 0)) +

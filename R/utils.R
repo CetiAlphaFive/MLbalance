@@ -14,9 +14,11 @@ utils::globalVariables(character(0))
 #' @keywords internal
 #' @noRd
 .restore_rng_state <- function(old_seed) {
-  if (is.null(old_seed))
-    rm(".Random.seed", envir = globalenv(), inherits = FALSE)
-  else
+  if (is.null(old_seed)) {
+    # No seed existed on entry: remove one only if the call created it
+    if (exists(".Random.seed", envir = globalenv(), inherits = FALSE))
+      rm(".Random.seed", envir = globalenv(), inherits = FALSE)
+  } else
     assign(".Random.seed", old_seed, envir = globalenv())
 }
 
@@ -108,7 +110,10 @@ utils::globalVariables(character(0))
     if (is.ordered(X_grf[[j]]))   X_grf[[j]] <- as.numeric(X_grf[[j]])
   }
   if (any(vapply(X_grf, is.factor, logical(1)))) {
-    X_grf <- stats::model.matrix(~ . - 1, data = X_grf)
+    # na.pass keeps rows with missing values (the default drops them, which
+    # would misalign X with W and Y); grf handles NA in covariates itself.
+    mf <- stats::model.frame(~ . - 1, data = X_grf, na.action = stats::na.pass)
+    X_grf <- stats::model.matrix(attr(mf, "terms"), data = mf)
   } else {
     X_grf <- as.matrix(X_grf)
   }

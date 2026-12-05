@@ -226,7 +226,7 @@ test_that("summary.fastcpt reports the metric that was used", {
   expect_output(summary(fastcpt(d$Z, W, perm.N = 10, progress = FALSE)),
                 "Metric:\\s+Classification Rate")
   expect_output(summary(fastcpt(d$Z, W, perm.N = 10, progress = FALSE, metric = "mse")),
-                "Metric:\\s+Mean Squared Error")
+                "Metric:\\s+Negative Mean Squared Error")
 })
 
 # ---- parallel ---------------------------------------------------------------
@@ -259,4 +259,51 @@ test_that("parallel = TRUE reproduces the serial result", {
     par <- fastcpt(d$Z, W, class.methods = method, perm.N = 30, progress = FALSE, parallel = TRUE)
     expect_true(same_test(serial, par))
   }
+})
+
+# ---- remaining input handling -----------------------------------------------
+
+test_that("a covariate named T does not collide with the treatment", {
+  d <- design()
+  W <- rep(c(0, 1), each = d$n / 2)
+  Zdf <- data.frame(T = d$Z[, 1] + W, x = d$Z[, 2])
+  res <- fastcpt(Zdf, W, leaveout = 0.2, leaveout.N = 3, perm.N = 10, progress = FALSE)
+  expect_false(is.na(res$pval))
+  skip_if_not_installed("rpart")
+  expect_false(is.na(fastcpt(Zdf, W, class.methods = "rpart", perm.N = 10, progress = FALSE)$pval))
+})
+
+test_that("perm.N and single-valued T give clear errors", {
+  d <- design()
+  W <- rep(c(0, 1), each = d$n / 2)
+  expect_error(fastcpt(d$Z, W, perm.N = 0, progress = FALSE), "perm.N must be a positive integer")
+  expect_error(fastcpt(d$Z, rep(1, d$n), perm.N = 10, progress = FALSE),
+               "at least two distinct values")
+})
+
+test_that("an NA p-value comes with a warning", {
+  d <- design()
+  W <- rep(c(0, 1), each = d$n / 2)
+  # two trees leave some units without an out-of-bag prediction
+  expect_warning(
+    res <- fastcpt(d$Z, W, class.methods = "forest", perm.N = 10, progress = FALSE,
+                   classifier.args = list(num.trees = 2)),
+    "p-value is NA"
+  )
+  expect_true(is.na(res$pval))
+})
+
+test_that("test statistics are named when several classifiers are used", {
+  d <- design()
+  W <- rep(c(0, 1), each = d$n / 2)
+  res <- fastcpt(d$Z, W, class.methods = c("ferns", "lm"), perm.N = 10, progress = FALSE)
+  expect_named(res$teststat, c("ferns", "lm", "ensemble"))
+  expect_named(res$pvals, c("ferns", "lm", "ensemble"))
+})
+
+test_that("an early error does not warn about a missing RNG seed", {
+  old <- if (exists(".Random.seed", envir = globalenv())) get(".Random.seed", envir = globalenv()) else NULL
+  on.exit(if (!is.null(old)) assign(".Random.seed", old, envir = globalenv()), add = TRUE)
+  if (!is.null(old)) rm(".Random.seed", envir = globalenv())
+  expect_no_warning(try(fastcpt("not a matrix", 1:2), silent = TRUE))
 })

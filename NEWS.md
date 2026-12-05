@@ -42,6 +42,28 @@
   ensemble statistic correctly when several classifiers are combined.
 * Permutation seeds no longer overflow for seeds near the integer maximum.
 
+## Smaller fixes
+
+* A covariate named `T` no longer breaks `fastcpt()`.
+* A factor or character covariate together with missing values in `X` no
+  longer stops `balance()`: rows with missing values are kept.
+* `fastcpt()` warns when the p-value is `NA`, and gives clear errors for a
+  non-positive `perm.N` and for a treatment with a single value. `balance()`
+  gives clear errors when `X` is not a matrix or data frame, and when
+  `class.method` or `control` has more than one element.
+* `print()` and `summary()` for `balance` objects report extreme propensity
+  scores even when `Y` is not supplied, and `print()` shows the design for
+  multi-arm treatments.
+* `plot()` for `balance` objects rejects unknown `which` values instead of
+  returning an empty list, and needs `distributional` only for the treatment
+  effect panel.
+* The significance level is printed in full rather than rounded to two
+  decimals, the `"mse"` statistic is labelled as negative MSE, `summary()` for
+  `fastcpt` objects names all classifiers, and `teststat` is named when
+  several classifiers are used.
+* An error raised before any random numbers are drawn no longer produces a
+  spurious warning about `.Random.seed`.
+
 ## Design arguments and input checks
 
 Results from calls that already ran correctly are unchanged for a given seed.

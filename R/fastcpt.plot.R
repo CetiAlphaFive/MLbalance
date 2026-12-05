@@ -44,7 +44,7 @@ plot.fastcpt <- function(x, breaks = 25, ...){
 
   # Build dynamic x-axis label from metric name
   metric_labels <- c("probability" = "Probability", "rate" = "Classification Rate",
-                      "mse" = "MSE", "logscore" = "Log Score")
+                      "mse" = "Negative MSE", "logscore" = "Log Score")
   mn <- x$metric_name
   x_label <- if (!is.null(mn) && mn %in% names(metric_labels))
     paste("Test Statistic -", metric_labels[mn]) else "Test Statistic"
@@ -90,6 +90,10 @@ summary.fastcpt <- function(object, ...) {
     "forest" = "Random Forest",
     "glmnet2" = "Elastic Net (2-way)",
     "glmnet" = "Elastic Net (glmnet)",
+    "lm" = "Linear Probability Model",
+    "rpart" = "Decision Tree (rpart)",
+    "lda" = "Linear Discriminant Analysis",
+    "qda" = "Quadratic Discriminant Analysis",
     "ensemble" = "Ensemble"
   )
 
@@ -97,7 +101,7 @@ summary.fastcpt <- function(object, ...) {
   metric_names <- c(
     "probability" = "Probability",
     "rate" = "Classification Rate",
-    "mse" = "Mean Squared Error",
+    "mse" = "Negative Mean Squared Error",
     "logscore" = "Log Score"
   )
 
@@ -140,13 +144,13 @@ summary.fastcpt <- function(object, ...) {
     cat(sprintf("  Test Statistic:    %.4f\n", object$teststat))
     cat(sprintf("  P-value:           %.4f\n", object$pval))
     cat(sprintf("  Permutations:      %d\n", n_perm))
-    cat(sprintf("  Result:            %s (alpha = %.2f)\n", status, alpha))
+    cat(sprintf("  Result:            %s (alpha = %s)\n", status, format(alpha)))
   } else {
     # Multiple classifiers
     cat(sprintf("  Metric:            %s\n", metric_display))
     cat(sprintf("  Combined P-value:  %.4f\n", object$pval))
     cat(sprintf("  Permutations:      %d\n", n_perm))
-    cat(sprintf("  Result:            %s (alpha = %.2f)\n", status, alpha))
+    cat(sprintf("  Result:            %s (alpha = %s)\n", status, format(alpha)))
     cat("\n")
     cat("  Individual Classifiers:\n")
     cat("  -------------------------------------------------\n")
@@ -171,11 +175,11 @@ summary.fastcpt <- function(object, ...) {
   if (pass) {
     cat("  Interpretation: Treatment groups appear BALANCED.\n")
     cat("  The classifier cannot distinguish between groups\n")
-    cat(sprintf("  better than chance (p > %.2f).\n", alpha))
+    cat(sprintf("  better than chance (p > %s).\n", format(alpha)))
   } else {
     cat("  Interpretation: Treatment groups appear IMBALANCED.\n")
     cat("  The classifier can distinguish between groups\n")
-    cat(sprintf("  better than chance (p <= %.2f).\n", alpha))
+    cat(sprintf("  better than chance (p <= %s).\n", format(alpha)))
   }
   cat("======================================================\n\n")
 

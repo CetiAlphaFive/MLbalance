@@ -96,3 +96,56 @@ test_that("an ensemble balance test prints and plots", {
   p <- plot(res, which = "null_dist")
   expect_no_error(ggplot2::ggplot_build(p))
 })
+
+# ---- remaining input handling and reporting ---------------------------------
+
+test_that("balance validates X, class.method and control", {
+  d <- sim()
+  expect_error(balance(NULL, d$W, d$X[, 1]), "X must be a matrix or data frame")
+  expect_error(balance(NULL, d$W, d$X, class.method = c("ferns", "forest")),
+               "class.method must be a single string")
+  expect_error(balance(NULL, d$W, d$X, control = c(0, 1)), "control must be a single value")
+})
+
+test_that("a factor covariate with missing values keeps every row", {
+  d <- sim()
+  Xdf <- data.frame(a = d$X[, 1], f = factor(rep(c("u", "v", "w", "x"), d$n / 4)))
+  Xdf$a[3] <- NA
+  Xdf$f[7] <- NA
+  expect_equal(nrow(MLbalance:::.prepare_covariates_for_grf(Xdf)), d$n)
+  res <- suppressWarnings(balance(Y = NULL, W = d$W, X = Xdf, perm.N = 20,
+                                  class.method = "forest", fastcpt.args = quiet_args))
+  expect_length(res$pscores_real, d$n)
+})
+
+test_that("overlap problems and alpha are reported without Y", {
+  d <- sim()
+  res <- suppressWarnings(balance(Y = NULL, W = d$W, X = d$X, perm.N = 20, alpha = 0.001,
+                                  overlap.threshold = c(0.499, 0.501), fastcpt.args = quiet_args))
+  expect_true(res$overlap_flag)
+  expect_output(print(res), "OVERLAP WARNING")
+  expect_output(summary(res), "Extreme scores:\\s+[0-9]+ \\(below 0.499 or above 0.501\\)")
+  expect_output(summary(res), "Alpha:\\s+0.001")
+})
+
+test_that("multi-arm print shows the design", {
+  set.seed(1995)
+  n <- 150
+  clusters <- rep(1:30, each = 5)
+  W <- rep(rep(c("a", "b", "c"), 10), each = 5)
+  X <- matrix(stats::rnorm(n * 3), n, 3)
+  res <- withr::with_options(
+    list(MLbalance.verbose = FALSE),
+    balance(Y = NULL, W = W, X = X, clusters = clusters, perm.N = 20, fastcpt.args = quiet_args)
+  )
+  expect_output(print(res), "Design:\\s+30 clusters")
+})
+
+test_that("plot.balance validates which", {
+  skip_if_not_installed("ggplot2")
+  skip_if_not_installed("ggdist")
+  d <- sim()
+  res <- balance(Y = NULL, W = d$W, X = d$X, perm.N = 20, fastcpt.args = quiet_args)
+  expect_error(plot(res, which = "bogus"), "should be one of")
+  expect_s3_class(plot(res, which = "null"), "ggplot")
+})
