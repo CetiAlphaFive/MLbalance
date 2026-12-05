@@ -67,7 +67,8 @@ print(x, ...)
 
 - T:
 
-  The treatment variable. Is converted to a factor.
+  The treatment variable. Is converted to a factor; unused factor levels
+  are dropped.
 
 - leaveout:
 
@@ -117,7 +118,8 @@ print(x, ...)
   Optional vector of cluster identifiers (same length as `T`). When
   provided, permutations shuffle treatment labels at the cluster level
   rather than the individual level. Treatment must be constant within
-  each cluster.
+  each cluster. Cannot be used together with `paired`. When `blocks` is
+  also given, each cluster must lie within a single block.
 
 - blocks:
 
