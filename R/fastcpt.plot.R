@@ -32,10 +32,12 @@ plot.fastcpt <- function(x, breaks = 25, ...){
   if (is.matrix(x$nulldist)) {
     null_vec <- x$nulldist[, ncol(x$nulldist)]
     testval  <- x$teststat[length(x$teststat)]
-    subtitle_text <- paste0(subtitle_text, " (ensemble)")
+    subtitle_text <- sprintf("%s (combined p = %.3f; ensemble statistic shown)", subtitle_text, x$pval)
+    multi <- TRUE
   } else {
     null_vec <- x$nulldist
     testval  <- x$teststat
+    multi <- FALSE
   }
 
   df <- data.frame(null = null_vec)
@@ -46,9 +48,11 @@ plot.fastcpt <- function(x, breaks = 25, ...){
   mn <- x$metric_name
   x_label <- if (!is.null(mn) && mn %in% names(metric_labels))
     paste("Test Statistic -", metric_labels[mn]) else "Test Statistic"
+  # The ensemble column uses the ensemble metric, not the per-classifier metric
+  if (multi) x_label <- "Test Statistic - Ensemble"
 
   # dynamic x-axis limits (rounded to nearest 0.1)
-  x_min <- floor(min(null_vec) * 10) / 10
+  x_min <- floor(min(c(null_vec, testval)) * 10) / 10
   x_max <- ceiling(max(c(null_vec, testval)) * 10) / 10
 
   # the Gagnon plot
@@ -103,7 +107,7 @@ summary.fastcpt <- function(object, ...) {
   }
 
   get_metric_name <- function(x) {
-    if (is.character(x) && x %in% names(metric_names)) metric_names[x] else "Probability"
+    if (is.character(x) && x %in% names(metric_names)) metric_names[[x]] else "Custom"
   }
 
   cat("\n")
@@ -120,7 +124,7 @@ summary.fastcpt <- function(object, ...) {
   n_perm <- if (!is.null(object$perm.N)) object$perm.N else length(object$nulldist)
 
   # Metric used
-  metric_display <- get_metric_name(object$metric)
+  metric_display <- get_metric_name(object$metric_name)
 
   # Cluster/block info
   if (!is.null(object$clusters))

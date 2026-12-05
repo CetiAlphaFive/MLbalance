@@ -40,7 +40,7 @@ fastcpt(
 
 \item{T}{The treatment variable. Is converted to a factor; unused factor levels are dropped.}
 
-\item{leaveout}{The number of observations from each treatment group to include in the test set. If 0, no data is left out and the in-sample test statistic is used. (See note below.) If an integer greater than or equal to 1, the number of observations from each treatment group to leave out. Values between 0 and 1 are converted to \code{ceiling(min(table(T))*leaveout)}.}
+\item{leaveout}{The number of observations from each treatment group to include in the test set. If 0, no data is left out and the in-sample test statistic is used. (See note below.) If an integer greater than or equal to 1, the number of observations from each treatment group to leave out. Values between 0 and 1 are converted to \code{ceiling(min(table(T))*leaveout)}. Must be smaller than the smallest treatment group.}
 
 \item{class.methods}{A character vector of the different classification methods to use. Can be "forest", "ferns", "glmnet2", "lm", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well. "rpart", "lda", and "qda" require their respective Suggests packages to be installed.}
 
@@ -69,9 +69,14 @@ accuracy rate), and every other case uses the softer, recommended
 
 \item{R.seed}{Random seed for R's set.seed (for reproducibility).}
 
-\item{ranger.seed}{Random seed for ranger (for reproducibility).}
+\item{ranger.seed}{Deprecated and ignored. Reproducibility is controlled by
+\code{R.seed}; to fix ranger's own seed, pass
+\code{classifier.args = list(seed = ...)}.}
 
-\item{parallel}{Logical. If TRUE, uses mirai for parallel processing across permutations.}
+\item{parallel}{Logical. If TRUE, uses mirai for parallel processing across permutations.
+Results are identical to \code{parallel = FALSE} for the same \code{R.seed}. Workers run
+in a private mirai compute profile, so daemons you have set up yourself are left untouched.
+Ignored (permutations run sequentially) when \code{paired = TRUE}.}
 
 \item{alpha}{Significance level for pass/fail determination. Default is 0.05, which is appropriate for experimental contexts where even slight classification ability is concerning. For observational studies, a lower threshold may be more appropriate.}
 

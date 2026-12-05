@@ -1,7 +1,7 @@
 Package: MLbalance
 Type: Package
 Title: Machine Learning Balance
-Version: 0.2.1
+Version: 0.2.1.9000
 Authors@R: c(person(c("Jack", "T."), "Rametta", email = "jtrametta@gmail.com",
                   role = c("aut", "cre")),
              person("Sam", "Fuller", email = "sfuller@fas.harvard.edu",
@@ -31,7 +31,7 @@ Suggests:
 Config/testthat/edition: 3
 VignetteBuilder: knitr
 Encoding: UTF-8
-RoxygenNote: 7.3.3
 Roxygen: list(markdown = TRUE)
 URL: https://github.com/CetiAlphaFive/MLbalance
 BugReports: https://github.com/CetiAlphaFive/MLbalance/issues
+Config/roxygen2/version: 8.1.1

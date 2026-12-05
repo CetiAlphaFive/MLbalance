@@ -36,13 +36,16 @@ Tests are slow (each `balance()` test fits multiple boosted forests). Use `perm.
 
 ## Test Suite
 
-testthat 3, six files under `tests/testthat/` (entry point `tests/testthat.R` → `test_check("MLbalance")`):
+testthat 3, nine files under `tests/testthat/` (entry point `tests/testthat.R` → `test_check("MLbalance")`):
 - `test-fastcpt.R` — engine: returned structure, p-value, null distribution.
 - `test-fastcpt-backends.R` — optional backends (rpart/lda/qda), gated by Suggests + `requireNamespace`.
 - `test-balance.R` — `balance()` with and without outcome `Y`; ATE estimators.
 - `test-random_check.R` — `random_check()` structure and `vip()`.
 - `test-coverage.R` — internal helpers (e.g. `.make_ci` confidence intervals).
 - `test-adversarial.R` — hostile/edge inputs (e.g. character treatment labels, NAs in `X`, unequal group sizes).
+- `test-metric-default.R` — the `metric = NULL` auto-default.
+- `test-design-args.R` — clusters/blocks/paired handling, treatment coding, cluster ID types, input validation, `leaveout`, parallel.
+- `test-estimation.R` — propensity model and bounds, block design propensities, `fastcpt.args` handling, estimator comparison in `summary()`.
 
 ## Architecture
 
@@ -50,7 +53,7 @@ Three-layer design, each layer an S3 class:
 
 1. **`fastcpt(Z, T, ...)`** (`R/fastcpt.R`) — The permutation test engine. Trains classifiers (ferns, ranger forest, glmnet elastic net, linear probability, rpart, LDA, or QDA) on real treatment labels, then on `perm.N` permuted labels to build a null distribution. Returns p-value, test statistic, and null distribution. Supports `parallel = TRUE` via `mirai`. S3 methods in `R/fastcpt.plot.R`. The three new backends (rpart, lda, qda) are gated by Suggests + `requireNamespace`.
 
-2. **`balance(Y, W, X, ...)`** (`R/balance.R`) — The main user-facing function. Calls `fastcpt()` for the balance test, then for ATE estimation: DiM via `estimatr::difference_in_means` (clusters/blocks aware), and IPW / outcome-adjusted / AIPW via three separate `grf::causal_forest` fits + `grf::average_treatment_effect(target.sample = "all")` (propensity/outcome models are `grf::boosted_regression_forest`). Handles multi-arm treatments via pairwise comparisons against a control level, with a joint K-class CPT. Detects extreme propensity scores and provides overlap-weighted (OW) fallback estimates. Returns S3 class "balance" with print/summary/plot methods.
+2. **`balance(Y, W, X, ...)`** (`R/balance.R`) — The main user-facing function. Calls `fastcpt()` for the balance test, then for ATE estimation: DiM via `estimatr::difference_in_means` (clusters/blocks aware), and IPW / outcome-adjusted / AIPW via three separate `grf::causal_forest` fits + `grf::average_treatment_effect(target.sample = "all")` (propensity: `grf::boosted_regression_forest`, or with `blocks` the within-block treated share plus a `grf::regression_forest` for deviations; outcome: `grf::boosted_regression_forest`). Handles multi-arm treatments via pairwise comparisons against a control level, with a joint K-class CPT. Detects extreme propensity scores and provides overlap-weighted (OW) fallback estimates. Returns S3 class "balance" with print/summary/plot methods.
 
 3. **`random_check(W_real, X, ...)`** (`R/random_check.R`) — Lightweight diagnostic. Fits boosted RF propensity models on real vs. permuted/simulated treatment, returns overlapping propensity score distributions. Also exports `vip()` for variable importance from grf models.
 
@@ -69,7 +72,9 @@ Three-layer design, each layer an S3 class:
 - **Metric auto-default (`metric = NULL`)**: `fastcpt()`'s `metric` defaults to `NULL` and is resolved in-function — OOB backends (`forest`, `ferns`) at `leaveout = 0` use `"rate"` (OOB classification accuracy); everything else uses `"probability"`. Condition is `(leaveout == 0) && all(class.methods %in% c("forest","ferns"))`, so a mixed `c("ferns","lm")` call stays `"probability"`. An explicit `metric =` always wins. `balance()` passes no `metric`/`leaveout`, so `class.method = "forest"`/`"ferns"` → `"rate"`. This is a deliberate deviation from `cpt::cpt()` (whose default is `"probability"`), though consistent with cpt's OOB-rate Note. At `leaveout = 0` only `forest`/`ferns` produce genuine OOB preds; other backends predict in-sample (`testistrain` path returns training-set predictions).
 - **Multi-arm treatment**: Joint K-class CPT on full data, then pairwise binary comparisons vs control for estimation. The `control` argument determines the reference level.
 - **Overlap diagnostics**: When propensity scores are < 0.05 or > 0.95, overlap-weighted estimates (Li, Morgan & Zaslavsky, 2018) are automatically computed via `grf::average_treatment_effect(target.sample = "overlap")`.
-- **Propensity clamp**: pscores come from a *regression* forest, so they can exit [0,1] under strong covariate–treatment association. `balance()` clamps to `[eps, 1-eps]` (warning emitted, raw range reported) — without it IPW/AIPW go NaN. Separately, scores outside `overlap.threshold` (default `c(0.05, 0.95)`) trigger overlap-weighted (OW) fallback estimates. Return fields: `overlap_flag`, `n_extreme`, `overlap`.
+- **Propensity bounds**: pscores are bounded to `pscore.bounds` (default `c(0.01, 0.99)`) before they are used as weights (warning emitted, raw range reported). Separately, scores outside `overlap.threshold` (default `c(0.05, 0.95)`), counted before bounding, trigger overlap-weighted (OW) fallback estimates. Return fields: `overlap_flag`, `n_extreme`, `overlap`, `overlap.threshold`, `pscore.bounds`.
+- **Estimator comparison**: `summary.balance()` reports differences between the four estimators divided by each pair's combined SE (`sqrt(SE1^2 + SE2^2)`), flagging ratios beyond 2. Descriptive only, no tests; there is no `ate_cov` field.
+- **Parallel**: `fastcpt(parallel = TRUE)` sets each worker's `RNGkind` to the caller's so results match the serial path for the same `R.seed`, and uses a private mirai compute profile (`.compute = "fastcpt"`). Workers load the *installed* package, so the serial-vs-parallel test is skipped under `devtools::test()` and runs only when checking with `NOT_CRAN=true` (`devtools::check()`, CI); plain `R CMD check` skips all three parallel tests as on-CRAN.
 - **Paired test**: `fastcpt(paired = TRUE)` errors on multi-class treatments and unequal group sizes (previously silently produced invalid permutations). `fastcpt3()` and the mlr3 backend were removed.
 
 ## Dependencies
@@ -77,7 +82,7 @@ Three-layer design, each layer an S3 class:
 **Imports**: estimatr, grf, ranger, rFerns
 **Suggests**: distributional, ggdist, ggplot2, patchwork, mirai, glmnet, rpart, MASS, knitr, rmarkdown, tibble, withr, testthat
 
-`grf` is the heaviest dependency — boosted regression forests (propensity/outcome) and causal forests (IPW/outcome-adjusted/AIPW). `estimatr` supplies the cluster/block-aware DiM estimator. Plotting/distribution deps (ggplot2, ggdist, distributional, patchwork) are **Suggests, not Imports** — plot/summary code must guard them with `requireNamespace()`. Classifier backends (glmnet, rpart, MASS) and the `mirai` parallel backend are optional too.
+`grf` is the heaviest dependency — boosted regression forests (propensity/outcome), a regression forest for block-design propensity deviations, and causal forests (IPW/outcome-adjusted/AIPW). `estimatr` supplies the cluster/block-aware DiM estimator. Plotting/distribution deps (ggplot2, ggdist, distributional, patchwork) are **Suggests, not Imports** — plot/summary code must guard them with `requireNamespace()`. Classifier backends (glmnet, rpart, MASS) and the `mirai` parallel backend are optional too.
 
 ## Code Conventions
 

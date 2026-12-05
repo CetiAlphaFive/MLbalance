@@ -1,5 +1,5 @@
 # Suppress R CMD check notes for non-standard evaluation in internal functions
-utils::globalVariables(c("pkgs"))
+utils::globalVariables(c("pkgs", "rng_kind"))
 
 #' (fast) Classification Permutation Test
 #'
@@ -24,7 +24,7 @@ utils::globalVariables(c("pkgs"))
 #'
 #' @param Z The data. An n by p matrix, where n is the number of observations, and p is the number of covariates.
 #' @param T The treatment variable. Is converted to a factor; unused factor levels are dropped.
-#' @param leaveout The number of observations from each treatment group to include in the test set. If 0, no data is left out and the in-sample test statistic is used. (See note below.) If an integer greater than or equal to 1, the number of observations from each treatment group to leave out. Values between 0 and 1 are converted to \code{ceiling(min(table(T))*leaveout)}.
+#' @param leaveout The number of observations from each treatment group to include in the test set. If 0, no data is left out and the in-sample test statistic is used. (See note below.) If an integer greater than or equal to 1, the number of observations from each treatment group to leave out. Values between 0 and 1 are converted to \code{ceiling(min(table(T))*leaveout)}. Must be smaller than the smallest treatment group.
 #' @param class.methods A character vector of the different classification methods to use. Can be "forest", "ferns", "glmnet2", "lm", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well. "rpart", "lda", and "qda" require their respective Suggests packages to be installed.
 #' @param metric Which test statistic to use. Can be "rate" (classification
 #'   accuracy), "mse", "logscore", or "probability". If left \code{NULL} (the
@@ -39,8 +39,13 @@ utils::globalVariables(c("pkgs"))
 #' @param comb.methods Which of the classifiers to include in the combined, overall p-value. Can be any subset of the classifiers specified in \code{class.methods} in addition to "ensemble" for the ensemble classifier.
 #' @param comb.method The method for combining p-values from the individual classifiers in order to produce an overall p-value. The default ("fisher") is recommended. The other possible option is "min" which uses the minimum p-value. Note that in both cases, the combined p-value itself is not returned; rather, the combined p-value is treated as a test statistic, which is itself then subject to permutation analysis; what is returned is the resulting p-value from this analysis. The "fisher" option computes \code{mean(log(p))}, a monotone transformation of the classical Fisher statistic; since comparison is against a permutation null rather than chi-squared, the scaling is immaterial.
 #' @param R.seed Random seed for R's set.seed (for reproducibility).
-#' @param ranger.seed Random seed for ranger (for reproducibility).
+#' @param ranger.seed Deprecated and ignored. Reproducibility is controlled by
+#'   \code{R.seed}; to fix ranger's own seed, pass
+#'   \code{classifier.args = list(seed = ...)}.
 #' @param parallel Logical. If TRUE, uses mirai for parallel processing across permutations.
+#'   Results are identical to \code{parallel = FALSE} for the same \code{R.seed}. Workers run
+#'   in a private mirai compute profile, so daemons you have set up yourself are left untouched.
+#'   Ignored (permutations run sequentially) when \code{paired = TRUE}.
 #' @param alpha Significance level for pass/fail determination. Default is 0.05, which is appropriate for experimental contexts where even slight classification ability is concerning. For observational studies, a lower threshold may be more appropriate.
 #' @param progress Logical. If TRUE, displays a progress bar during permutation testing.
 #'   Defaults to \code{interactive()}.
@@ -127,7 +132,12 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     if (any(c("lda", "qda") %in% class.methods) && !requireNamespace("MASS", quietly = TRUE)) {
         stop("Package 'MASS' is required for lda / qda classifiers.", call. = FALSE)
     }
+    if (!missing(ranger.seed))
+        warning("'ranger.seed' is deprecated and has no effect; reproducibility is controlled by 'R.seed'. ",
+                "To set ranger's own seed use classifier.args = list(seed = ...).", call. = FALSE)
     # Input validation
+    if (!is.numeric(leaveout) || length(leaveout) != 1L || is.na(leaveout) || leaveout < 0)
+        stop("leaveout must be a single non-negative number.", call. = FALSE)
     if (!is.matrix(Z) && !is.data.frame(Z))
         stop("Z must be a matrix or data frame.", call. = FALSE)
     if (length(T) != nrow(Z))
@@ -146,10 +156,12 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
       stop("Z contains Inf or -Inf values. Remove or replace before running fastcpt().", call. = FALSE)
     }
 
-    # Convert character/Date columns for rFerns/ranger (require numeric or factor)
+    # Convert character/Date/logical columns for rFerns/ranger (require numeric or factor)
+    if (is.matrix(Z) && is.logical(Z)) storage.mode(Z) <- "numeric"
     if (is.data.frame(Z)) {
       for (j in seq_along(Z)) {
         if (is.character(Z[[j]])) Z[[j]] <- as.factor(Z[[j]])
+        if (is.logical(Z[[j]])) Z[[j]] <- as.numeric(Z[[j]])
         if (inherits(Z[[j]], "Date") || inherits(Z[[j]], "POSIXt")) Z[[j]] <- as.numeric(Z[[j]])
       }
     }
@@ -190,6 +202,11 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
         comb.method = .getcombmethod(comb.method)
     if ((leaveout > 0) && (leaveout < 1))
         leaveout = ceiling(min(table(T)) * leaveout)
+    # The test set takes `leaveout` units from every arm; each arm must keep
+    # at least one unit for training.
+    if (leaveout >= min(table(T)))
+        stop(sprintf("leaveout (%s per group) must be smaller than the smallest treatment group (%d).",
+                     format(leaveout), min(table(T))), call. = FALSE)
     nulldist = matrix(NA, perm.N, length(class.methods) + 1)
     colnames(nulldist) = c(class.methods, "ensemble")
 
@@ -223,15 +240,19 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
         # Pre-generate all permutations and per-iteration seeds (ensures reproducibility)
         base_seed <- sample.int(.Machine$integer.max, 1)
         perm_Ts <- lapply(seq_len(perm.N), function(i) as.factor(.permute_treatment(T, clusters = clusters, blocks = blocks)))
-        perm_seeds <- base_seed + seq_len(perm.N)
+        # Wrap around rather than overflow when base_seed is near the integer maximum
+        perm_seeds <- as.integer((as.numeric(base_seed) + seq_len(perm.N) - 1) %% .Machine$integer.max + 1)
 
         if (parallel) {
             # Chunk permutations across workers (1 chunk per core, not 1 perm per task)
-            n_workers <- parallel::detectCores() - 1
-            chunk_ids <- split(seq_len(perm.N), cut(seq_len(perm.N), n_workers, labels = FALSE))
+            n_workers <- parallel::detectCores() - 1L
+            if (is.na(n_workers) || n_workers < 1L) n_workers <- 1L
+            n_workers <- max(1L, min(n_workers, perm.N))
+            chunk_ids <- split(seq_len(perm.N), ceiling(seq_len(perm.N) * n_workers / perm.N))
 
-            mirai::daemons(n_workers, dispatcher = FALSE)
-            on.exit(mirai::daemons(0), add = TRUE)
+            # Private compute profile: leaves any daemons the user has set up alone
+            mirai::daemons(n_workers, dispatcher = FALSE, .compute = "fastcpt")
+            on.exit(mirai::daemons(0, .compute = "fastcpt"), add = TRUE)
 
             # Each worker processes a chunk of pre-generated permutations
             results <- mirai::mirai_map(chunk_ids, function(ids) {
@@ -239,6 +260,9 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
                 for (pkg in pkgs) require(pkg, character.only = TRUE, quietly = TRUE)
                 # Prevent ranger thread oversubscription inside workers
                 options(fastcpt.num.threads = 1L)
+                # Daemons start with their own RNG kind; match the calling
+                # session so set.seed() below reproduces the serial streams.
+                do.call(RNGkind, as.list(rng_kind))
 
                 out <- matrix(NA, length(ids), length(train.methods) + 1)
                 for (j in seq_along(ids)) {
@@ -252,7 +276,8 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
                ensemble.metric = ensemble.metric, leaveout.N = leaveout.N,
                .getteststat = .getteststat, .train = .train,
                .applyclassifiers = .applyclassifiers, .softmax = .softmax,
-               pkgs = .packages(), perm_Ts = perm_Ts, perm_seeds = perm_seeds)[]
+               pkgs = .packages(), perm_Ts = perm_Ts, perm_seeds = perm_seeds,
+               rng_kind = RNGkind(), .compute = "fastcpt")[]
 
             # A failed worker returns an error value instead of a matrix; stop
             # (as the serial path does) rather than fill nulldist with it.
@@ -556,8 +581,10 @@ function (Z, T, leaveout, train.methods, test.methods, metric,
             1)
         for (leaveout.i in seq_len(leaveout.N)) {
             testset = rep(FALSE, length(T))
-            for (i in seq_along(levels(T))) testset[sample(which(levels(T)[i] ==
-                T), leaveout)] = TRUE
+            for (i in seq_along(levels(T))) {
+                arm.idx = which(levels(T)[i] == T)
+                testset[arm.idx[sample.int(length(arm.idx), leaveout)]] = TRUE
+            }
             trnZ = Z[!testset, , drop = FALSE]
             trnT = T[!testset]
             tstZ = Z[testset, , drop = FALSE]
@@ -693,7 +720,7 @@ function (trnZ, trnT, train.methods)
     if (is.null(newdata)) {
         S <- stats::predict(fern.fit, scores = TRUE)
     } else {
-        S <- stats::predict(fern.fit, newdata, scores = TRUE)
+        S <- stats::predict(fern.fit, data.frame(newdata), scores = TRUE)
     }
     S2 <- S - apply(S, 1, max)
     probs <- exp(S2)

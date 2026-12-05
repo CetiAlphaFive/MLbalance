@@ -167,3 +167,96 @@ test_that("parallel = TRUE surfaces worker errors", {
     "parallel worker failed"
   )
 })
+
+# ---- leaveout, covariate types, seeds ---------------------------------------
+
+test_that("leaveout must leave every arm some training units", {
+  d <- design()
+  W <- rep(c(0, 1), c(30, 90))
+  expect_error(fastcpt(d$Z, W, leaveout = 30, perm.N = 10, progress = FALSE),
+               "smaller than the smallest treatment group")
+  expect_error(fastcpt(d$Z, W, leaveout = 0.999, perm.N = 10, progress = FALSE),
+               "smaller than the smallest treatment group")
+  expect_error(fastcpt(d$Z, W, leaveout = -1, perm.N = 10, progress = FALSE),
+               "non-negative")
+})
+
+test_that("ferns with leaveout > 0 accepts a matrix Z", {
+  d <- design()
+  W <- rep(c(0, 1), each = d$n / 2)
+  res <- fastcpt(d$Z, W, leaveout = 0.2, leaveout.N = 3, perm.N = 10, progress = FALSE)
+  expect_false(is.na(res$pval))
+  Zn <- d$Z
+  colnames(Zn) <- paste0("x", 1:4)
+  res_named <- fastcpt(Zn, W, leaveout = 0.2, leaveout.N = 3, perm.N = 10, progress = FALSE)
+  expect_false(is.na(res_named$pval))
+})
+
+test_that("logical covariates are accepted", {
+  d <- design()
+  W <- rep(c(0, 1), each = d$n / 2)
+  Zdf <- data.frame(a = d$Z[, 1], flag = d$Z[, 2] > 0)
+  expect_false(is.na(fastcpt(Zdf, W, perm.N = 10, progress = FALSE)$pval))
+  expect_false(is.na(fastcpt(d$Z > 0, W, perm.N = 10, progress = FALSE)$pval))
+})
+
+test_that("ranger.seed is deprecated", {
+  d <- design()
+  W <- rep(c(0, 1), each = d$n / 2)
+  expect_warning(
+    fastcpt(d$Z, W, class.methods = "forest", perm.N = 10, progress = FALSE, ranger.seed = 1),
+    "deprecated"
+  )
+})
+
+test_that("permutation seeds wrap instead of overflowing", {
+  # With this seed the base permutation seed lies within 1000 of the integer maximum
+  set.seed(694890)
+  skip_if(sample.int(.Machine$integer.max, 1) + 1000 <= .Machine$integer.max,
+          "RNG stream differs; seed no longer near the integer maximum")
+  Z <- matrix(stats::rnorm(40 * 2), 40, 2)
+  W <- rep(c(0, 1), each = 20)
+  res <- fastcpt(Z, W, class.methods = "lm", perm.N = 1000, R.seed = 694890, progress = FALSE)
+  expect_false(is.na(res$pval))
+})
+
+test_that("summary.fastcpt reports the metric that was used", {
+  d <- design()
+  W <- rep(c(0, 1), each = d$n / 2)
+  expect_output(summary(fastcpt(d$Z, W, perm.N = 10, progress = FALSE)),
+                "Metric:\\s+Classification Rate")
+  expect_output(summary(fastcpt(d$Z, W, perm.N = 10, progress = FALSE, metric = "mse")),
+                "Metric:\\s+Mean Squared Error")
+})
+
+# ---- parallel ---------------------------------------------------------------
+
+test_that("parallel = TRUE leaves the user's mirai daemons in place", {
+  skip_on_cran()
+  skip_if_not_installed("mirai")
+  skip_if(isTRUE(parallel::detectCores() < 3), "needs at least 3 cores")
+  d <- design()
+  W <- rep(c(0, 1), each = d$n / 2)
+  mirai::daemons(1)
+  on.exit(mirai::daemons(0), add = TRUE)
+  res <- fastcpt(d$Z, W, perm.N = 20, progress = FALSE, parallel = TRUE)
+  expect_false(is.na(res$pval))
+  expect_true(mirai::daemons_set())
+  expect_false(mirai::daemons_set(.compute = "fastcpt"))
+})
+
+test_that("parallel = TRUE reproduces the serial result", {
+  skip_on_cran()
+  skip_if_not_installed("mirai")
+  skip_if(isTRUE(parallel::detectCores() < 3), "needs at least 3 cores")
+  # Workers load the installed package, which under devtools::test() may not be
+  # the code being tested.
+  skip_if_not(testthat::is_checking(), "only meaningful against the installed package")
+  d <- design()
+  W <- rep(c(0, 1), each = d$n / 2)
+  for (method in c("ferns", "forest")) {
+    serial <- fastcpt(d$Z, W, class.methods = method, perm.N = 30, progress = FALSE)
+    par <- fastcpt(d$Z, W, class.methods = method, perm.N = 30, progress = FALSE, parallel = TRUE)
+    expect_true(same_test(serial, par))
+  }
+})

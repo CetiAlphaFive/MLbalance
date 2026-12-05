@@ -32,13 +32,20 @@ utils::globalVariables(c("estimator", "estimate", "val", ".dist", "arm", "compar
 #'   effect standard errors use cluster-robust variance estimators. Treatment must be constant
 #'   within each cluster.
 #' @param blocks Optional vector of block identifiers (same length as \code{W}). When provided,
-#'   permutations in the balance test are restricted to within each block.
+#'   permutations in the balance test are restricted to within each block, the
+#'   difference-in-means is the blocked estimator, and propensity scores start from the
+#'   treated share of units within each block (see Details). If \code{clusters} is also
+#'   given, each cluster must lie within a single block.
 #' @param num.trees Number of trees used in \code{grf::causal_forest()} for treatment
 #'   effect estimation. Default is 2000.
 #' @param overlap.threshold Numeric vector of length 2 giving the lower and upper propensity
 #'   score thresholds for flagging overlap issues. Default is \code{c(0.05, 0.95)}.
 #'   When any propensity scores fall outside these bounds, overlap-weighted estimates
 #'   are automatically computed.
+#' @param pscore.bounds Numeric vector of length 2, strictly inside (0, 1), giving the
+#'   lower and upper bounds applied to the estimated propensity scores before they are
+#'   used as weights. Default is \code{c(0.01, 0.99)}, which caps inverse propensity
+#'   weights at 100. A warning is issued when any score is moved.
 #' @param fastcpt.args A named list of additional arguments to pass to \code{\link{fastcpt}}.
 #'   For example, \code{fastcpt.args = list(parallel = TRUE, leaveout = 0.2)}.
 #'   You can also pass classifier-specific hyperparameters through this list, e.g.,
@@ -47,32 +54,52 @@ utils::globalVariables(c("estimator", "estimate", "val", ".dist", "arm", "compar
 #'   \code{list(classifier.args = list(nfolds = 10))} for cv.glmnet.
 #'   You can also use this to run an ensemble of classifiers:
 #'   \code{fastcpt.args = list(class.methods = c("ferns", "forest"))}.
+#'   \code{Z}, \code{T}, \code{clusters} and \code{blocks} cannot be set here (use
+#'   \code{W}, \code{X}, \code{clusters} and \code{blocks}). An \code{alpha} given
+#'   here takes precedence over the \code{alpha} argument.
+#'
+#' @details
+#' Propensity scores are out-of-bag predictions from an honest, tuned
+#' \code{grf::boosted_regression_forest}. When \code{blocks} is supplied, assignment
+#' probabilities differ across blocks by design, so the propensity score is instead
+#' the treated share of units within the block plus an honest
+#' \code{grf::regression_forest} estimate of covariate-driven deviations from that
+#' share. Neither model is constrained to \code{[0, 1]}, so scores are bounded to
+#' \code{pscore.bounds} before they enter the IPW and AIPW estimators. The outcome
+#' model is also a tuned \code{grf::boosted_regression_forest}.
+#'
+#' \code{summary()} compares the four estimators descriptively, reporting each
+#' difference divided by the two estimators' combined standard error
+#' (\code{sqrt(SE1^2 + SE2^2)}). The estimators are positively correlated, so
+#' this ratio is conservative. These are not formal tests.
 #'
 #' @return A list of class "balance" containing:
-#' \item{balance_test}{Results from fastcpt including p-value and propensity scores. For multi-arm, a named list with one entry per treatment arm.}
+#' \item{balance_test}{The \code{\link{fastcpt}} result (p-value, test statistic, null distribution). For multi-arm treatments this is a single joint K-class test.}
 #' \item{dim}{Difference-in-means estimate with standard error and confidence interval (only if \code{Y} is provided). For multi-arm, a named list.}
-#' \item{ipw}{IPW estimate using propensity scores from the boosted regression forest, with SE and CI (only if \code{Y} is provided). For multi-arm, a named list.}
+#' \item{ipw}{IPW estimate using the estimated propensity scores, with SE and CI (only if \code{Y} is provided). For multi-arm, a named list.}
 #' \item{aipw}{AIPW (doubly robust) estimate from causal forest (with propensity weighting) with standard error and CI (only if \code{Y} is provided). For multi-arm, a named list.}
 #' \item{oadj}{Outcome-adjusted estimate from causal forest (no propensity weighting) with SE and CI (only if \code{Y} is provided). For multi-arm, a named list.}
-#' \item{passed}{Logical indicating whether the balance test passed. For multi-arm, a named logical vector.}
+#' \item{passed}{Logical indicating whether the balance test passed (for multi-arm, the joint test).}
 #' \item{alpha}{The significance level used.}
 #' \item{cf}{The fitted causal_forest object(s) for advanced users (only if \code{Y} is provided). For multi-arm, a named list.}
 #' \item{imp.predictors}{Variable importance scores from the propensity model, computed via \code{\link{vip}}. For multi-arm, a named list.}
 #' \item{control}{The control level used.}
 #' \item{arms}{Character vector of treatment arm names (excluding control).}
 #' \item{multiarm}{Logical indicating whether this is a multi-arm analysis.}
-#' \item{overlap_flag}{Logical indicating whether overlap issues were detected.}
+#' \item{overlap_flag}{Logical indicating whether overlap issues were detected (scores outside \code{overlap.threshold}, counted before bounding).}
 #' \item{overlap}{Overlap-weighted estimates (if \code{overlap_flag} is \code{TRUE}).}
 #' \item{n_extreme}{Number of observations with extreme propensity scores.}
-#' \item{pscores_real}{Propensity scores from the real treatment assignment.}
-#' \item{pscores_null}{Propensity scores from a permuted treatment assignment.}
+#' \item{pscores_real}{Propensity scores from the real treatment assignment, bounded to \code{pscore.bounds}. For multi-arm, a named list.}
+#' \item{pscores_null}{Propensity scores from a permuted treatment assignment. For multi-arm, a named list.}
+#' \item{pscores_arm}{Arm membership (0 = control, 1 = treated) aligned with \code{pscores_real}. For multi-arm, a named list.}
 #' \item{n}{Number of observations.}
 #' \item{n_treated}{Number of treated units (binary case).}
 #' \item{n_control}{Number of control units (binary case).}
-#' \item{n_per_arm}{Named vector of sample sizes per arm (multi-arm case).}
+#' \item{n_per_arm}{Named list with the control and treated sample sizes of each pairwise comparison (multi-arm case).}
 #' \item{clusters}{Cluster identifiers (if provided).}
 #' \item{blocks}{Block identifiers (if provided).}
-#' \item{ate_cov}{Covariance matrix of ATE estimates (used in divergence tests).}
+#' \item{overlap.threshold}{The overlap thresholds used.}
+#' \item{pscore.bounds}{The propensity score bounds used.}
 #'
 #' @examples
 #' \donttest{
@@ -100,6 +127,7 @@ utils::globalVariables(c("estimator", "estimate", "val", ".dist", "arm", "compar
 balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = "ferns", seed = 1995,
                     control = NULL, clusters = NULL, blocks = NULL,
                     num.trees = 2000, overlap.threshold = c(0.05, 0.95),
+                    pscore.bounds = c(0.01, 0.99),
                     fastcpt.args = list()) {
 
   # Save and restore RNG state
@@ -145,6 +173,27 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
   .validate_clusters_blocks(clusters, blocks, length(W), paired = FALSE)
   if (!is.null(clusters)) .validate_clusters_treatment(W, clusters)
 
+  .check_interval <- function(x, name) {
+    if (!is.numeric(x) || length(x) != 2L || anyNA(x) || x[1] < 0 || x[2] > 1 || x[1] >= x[2])
+      stop(sprintf("'%s' must be two increasing numbers between 0 and 1, e.g. c(%s).",
+                   name, paste(format(eval(formals(balance)[[name]])), collapse = ", ")),
+           call. = FALSE)
+  }
+  .check_interval(overlap.threshold, "overlap.threshold")
+  .check_interval(pscore.bounds, "pscore.bounds")
+  if (pscore.bounds[1] <= 0 || pscore.bounds[2] >= 1)
+    stop("'pscore.bounds' must lie strictly inside (0, 1): inverse propensity weights are undefined at 0 and 1.",
+         call. = FALSE)
+
+  if (!is.list(fastcpt.args))
+    stop("'fastcpt.args' must be a named list.", call. = FALSE)
+  reserved <- intersect(names(fastcpt.args), c("Z", "T", "clusters", "blocks"))
+  if (length(reserved) > 0)
+    stop(sprintf("fastcpt.args cannot set %s; use balance()'s own W, X, clusters and blocks arguments so the test and the estimators use the same design.",
+                 paste(reserved, collapse = ", ")), call. = FALSE)
+  # One significance level for the test object and the pass/fail verdict
+  if (!is.null(fastcpt.args$alpha)) alpha <- fastcpt.args$alpha
+
   # Determine control level (unused factor levels are not treatment arms)
   W_factor <- droplevels(as.factor(W))
   all_levels <- levels(W_factor)
@@ -179,6 +228,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
   for (j in seq_along(X_df)) {
     if (inherits(X_df[[j]], "Date") || inherits(X_df[[j]], "POSIXt"))
       X_df[[j]] <- as.numeric(X_df[[j]])
+    if (is.logical(X_df[[j]])) X_df[[j]] <- as.numeric(X_df[[j]])
   }
 
   # Build numeric matrix for grf: ordered factors → numeric, unordered → one-hot
@@ -202,7 +252,6 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
   aipw_results <- list()
   oadj_results <- list()
   cf_list <- list()
-  ate_cov_list <- list()
   overlap_flag_list <- list()
   overlap_results <- list()
   n_extreme_list <- list()
@@ -242,15 +291,16 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
     clusters_grf <- if (!is.null(clusters_sub)) as.integer(factor(clusters_sub)) else NULL
     blocks_sub <- if (!is.null(blocks)) blocks[idx] else NULL
 
-    # Augment covariate matrix with block dummies for grf (which has no blocks arg)
+    # Covariates for the propensity model: block membership enters through the
+    # design propensity (below), not as covariates.
+    X_prop_sub <- X_matrix_sub
+
+    # Augment covariate matrix with block dummies for the outcome model and the
+    # causal forests (grf has no blocks arg). Nothing to add for a single block.
     if (!is.null(blocks_sub)) {
-      block_dummies <- stats::model.matrix(~ as.factor(blocks_sub) - 1)
-      if (ncol(block_dummies) > 1) {
-        block_dummies <- block_dummies[, -1, drop = FALSE]
-      } else {
-        block_dummies <- NULL
-      }
-      if (!is.null(block_dummies)) {
+      block_f <- factor(blocks_sub)   # drops unused block levels
+      if (nlevels(block_f) > 1) {
+        block_dummies <- stats::model.matrix(~ block_f - 1)[, -1, drop = FALSE]
         colnames(block_dummies) <- paste0(".block_", seq_len(ncol(block_dummies)))
         X_matrix_sub <- cbind(X_matrix_sub, block_dummies)
       }
@@ -279,7 +329,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
       passed_vec[arm_name] <- balance_test$pval > alpha
     }
 
-    # 2. Fit honest propensity models for visualization (boosted RF from grf)
+    # 2. Fit honest propensity models
     n_sub <- length(W_binary)
     n_min_group <- min(sum(W_binary == 0), sum(W_binary == 1))
 
@@ -287,62 +337,76 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
       tryCatch(expr, error = function(e) {
         if (grepl("honesty fraction", e$message, fixed = TRUE)) {
           stop(sprintf(
-            "Sample too small or too imbalanced for grf propensity model (n = %d, min group = %d in '%s' vs '%s'). Use fastcpt() directly for balance testing.",
+            "Sample too small or too imbalanced for the grf nuisance models (n = %d, min group = %d in '%s' vs '%s'). For the balance test alone, call balance() without Y or use fastcpt() directly.",
             n_sub, n_min_group, arm, control), call. = FALSE)
         }
         stop(e)
       })
     }
 
-    prop_real <- .wrap_grf(grf::boosted_regression_forest(
-      X = X_matrix_sub,
-      Y = W_binary,
-      honesty = TRUE,
-      tune.parameters = "all",
-      seed = seed,
-      clusters = clusters_grf
-    ))
-    pscores_real_list[[arm_name]] <- as.numeric(prop_real$predictions)
+    # Without blocks: an honest, tuned boosted regression forest of W on X.
+    # Boosting can push predictions outside [0, 1]; they are bounded below.
+    # With blocks: assignment probabilities differ across blocks by design, so
+    # the propensity is the within-block treated share plus a regression-forest
+    # estimate of covariate-driven deviations from it.
+    .fit_propensity <- function(w) {
+      if (is.null(blocks_sub)) {
+        boosted <- .wrap_grf(grf::boosted_regression_forest(
+          X = X_prop_sub,
+          Y = w,
+          honesty = TRUE,
+          tune.parameters = "all",
+          seed = seed,
+          clusters = clusters_grf
+        ))
+        forest <- boosted$forests[[1]]   # first boosting step, for variable importance
+        scores <- as.numeric(boosted$predictions)
+      } else {
+        design_share <- stats::ave(as.numeric(w), blocks_sub, FUN = mean)
+        forest <- .wrap_grf(grf::regression_forest(
+          X = X_prop_sub,
+          Y = w - design_share,
+          honesty = TRUE,
+          tune.parameters = "all",
+          seed = seed,
+          clusters = clusters_grf
+        ))
+        scores <- design_share + as.numeric(forest$predictions)
+      }
+      list(forest = forest, scores = scores)
+    }
+
+    prop_real <- .fit_propensity(W_binary)
+    ps_raw <- prop_real$scores
     # Per-unit arm membership aligned to pscores_real (same idx subset, same order):
     # 0 = control, 1 = this treatment arm. Used by plot.balance() to overlay
     # propensity scores by treatment arm.
     arm_indicator_list[[arm_name]] <- W_binary
 
-    # Clamp out-of-bounds propensities: grf::boosted_regression_forest is a
-    # regression forest and can return values outside [0,1] under strong X->W
-    # signal. Without clamping, downstream grf::average_treatment_effect would
-    # divide by zero in IPW/AIPW and return NaN silently.
-    ps_eps <- 1e-6
-    ps_raw <- pscores_real_list[[arm_name]]
-    n_below <- sum(ps_raw < ps_eps)
-    n_above <- sum(ps_raw > 1 - ps_eps)
+    # Bound the propensity scores used for weighting. Scores at (or beyond) 0
+    # and 1 give unbounded inverse propensity weights, and neither model above
+    # is constrained to [0, 1].
+    n_below <- sum(ps_raw < pscore.bounds[1])
+    n_above <- sum(ps_raw > pscore.bounds[2])
     if (n_below + n_above > 0) {
-      message(sprintf(
-        "Propensity scores for arm '%s' clamped to [%g, %g] (%d below, %d above; raw range [%.4f, %.4f]).\n  Cause: grf::boosted_regression_forest is a regression forest, so predictions can fall outside [0,1] under strong covariate-treatment association.\n  Consequence: without this clamp, IPW and AIPW estimates would be NaN. Diagnostic plots will show clamped values; raw range is reported above.",
-        arm_name, ps_eps, 1 - ps_eps, n_below, n_above, min(ps_raw), max(ps_raw)),
-        domain = NA)
-      pscores_real_list[[arm_name]] <- pmin(pmax(ps_raw, ps_eps), 1 - ps_eps)
+      warning(sprintf(
+        "Propensity scores for arm '%s' were bounded to [%g, %g] (%d below, %d above; raw range [%.4f, %.4f]). IPW and AIPW weights are capped as a result; see the overlap-weighted estimates. Change the bounds with 'pscore.bounds'.",
+        arm_name, pscore.bounds[1], pscore.bounds[2], n_below, n_above, min(ps_raw), max(ps_raw)),
+        call. = FALSE)
     }
+    pscores_real_list[[arm_name]] <- pmin(pmax(ps_raw, pscore.bounds[1]), pscore.bounds[2])
 
     # Variable importance from the propensity model
-    vip_list[[arm_name]] <- vip(prop_real$forests[[1]])
+    vip_list[[arm_name]] <- vip(prop_real$forest)
 
     # Null (permuted) treatment propensities
     set.seed(seed + which(treatment_arms == arm))
     W_null <- .permute_treatment(W_binary, clusters_sub, blocks_sub)
-    prop_null <- .wrap_grf(grf::boosted_regression_forest(
-      X = X_matrix_sub,
-      Y = W_null,
-      honesty = TRUE,
-      tune.parameters = "all",
-      seed = seed,
-      clusters = clusters_grf
-    ))
-    pscores_null_list[[arm_name]] <- as.numeric(prop_null$predictions)
+    pscores_null_list[[arm_name]] <- .fit_propensity(W_null)$scores
 
-    # Detect extreme propensity scores
-    ps_real <- pscores_real_list[[arm_name]]
-    n_extreme <- sum(ps_real < overlap.threshold[1]) + sum(ps_real > overlap.threshold[2])
+    # Detect extreme propensity scores (before bounding, so that bounds tighter
+    # than the overlap threshold cannot hide them)
+    n_extreme <- sum(ps_raw < overlap.threshold[1]) + sum(ps_raw > overlap.threshold[2])
     has_overlap_issue <- n_extreme > 0
     overlap_flag_list[[arm_name]] <- has_overlap_issue
     n_extreme_list[[arm_name]] <- n_extreme
@@ -364,10 +428,6 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
         ci = .make_ci(dim_est, dim_se)
       )
 
-      # Needed for influence function below
-      Y1 <- Y_sub[W_binary == 1]
-      Y0 <- Y_sub[W_binary == 0]
-
       e_hat <- pscores_real_list[[arm_name]]
 
       # Shared outcome model (boosted RF), used by all outcome-adjusting forests
@@ -381,7 +441,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
       ))
       Y_hat <- as.numeric(outcome_forest$predictions)
 
-      # IPW: boosted-RF propensity, flat outcome model
+      # IPW: estimated propensity, flat outcome model
       cf_ipw <- grf::causal_forest(
         X     = X_matrix_sub,
         Y     = Y_sub,
@@ -417,7 +477,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
         ci       = .make_ci(ate_const["estimate"], ate_const["std.err"])
       )
 
-      # AIPW: boosted-RF propensity + boosted-RF outcome model
+      # AIPW: estimated propensity + boosted-RF outcome model
       cf <- grf::causal_forest(
         X     = X_matrix_sub,
         Y     = Y_sub,
@@ -435,38 +495,6 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
         std.err  = ate["std.err"],
         ci       = .make_ci(ate["estimate"], ate["std.err"])
       )
-
-      # Per-observation influence functions for covariance computation
-      scores_ipw  <- as.numeric(grf::get_scores(cf_ipw))
-      scores_oadj <- as.numeric(grf::get_scores(cf_const))
-      scores_aipw <- as.numeric(grf::get_scores(cf))
-
-      # DiM influence function (block-aware propensities and means when blocking)
-      if (!is.null(blocks_sub)) {
-        p_hat_vec <- stats::ave(W_binary, blocks_sub, FUN = mean)
-        mu1_vec <- stats::ave(Y_sub * W_binary, blocks_sub, FUN = sum) /
-                   pmax(stats::ave(W_binary, blocks_sub, FUN = sum), 1)
-        mu0_vec <- stats::ave(Y_sub * (1 - W_binary), blocks_sub, FUN = sum) /
-                   pmax(stats::ave(1 - W_binary, blocks_sub, FUN = sum), 1)
-      } else {
-        p_hat_vec <- rep(mean(W_binary), length(W_binary))
-        mu1_vec <- rep(mean(Y1), length(W_binary))
-        mu0_vec <- rep(mean(Y0), length(W_binary))
-      }
-      scores_dim <- W_binary / p_hat_vec * (Y_sub - mu1_vec) -
-                    (1 - W_binary) / (1 - p_hat_vec) * (Y_sub - mu0_vec)
-
-      # 4x4 covariance matrix of ATE estimators
-      score_mat <- cbind(dim = scores_dim, ipw = scores_ipw,
-                         oadj = scores_oadj, aipw = scores_aipw)
-      n_sub <- length(Y_sub)
-      if (!is.null(clusters_sub)) {
-        cluster_score_sums <- rowsum(score_mat, clusters_sub)
-        n_clusters <- nrow(cluster_score_sums)
-        ate_cov_list[[arm_name]] <- stats::cov(cluster_score_sums) * n_clusters / (n_sub^2)
-      } else {
-        ate_cov_list[[arm_name]] <- stats::cov(score_mat) / n_sub
-      }
 
       # Overlap-weighted estimates when extreme propensity scores detected
       if (has_overlap_issue) {
@@ -506,7 +534,6 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
       passed = unname(passed_vec[1]),
       alpha = alpha,
       cf = if (length(cf_list) > 0) cf_list[[1]] else NULL,
-      ate_cov = if (length(ate_cov_list) > 0) ate_cov_list[[1]] else NULL,
       overlap_flag = overlap_flag_list[[1]],
       overlap = if (length(overlap_results) > 0) overlap_results[[1]] else NULL,
       n_extreme = n_extreme_list[[1]],
@@ -521,7 +548,9 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
       arms = treatment_arms,
       multiarm = FALSE,
       clusters = clusters,
-      blocks = blocks
+      blocks = blocks,
+      overlap.threshold = overlap.threshold,
+      pscore.bounds = pscore.bounds
     )
   } else {
     result <- list(
@@ -533,7 +562,6 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
       passed = passed_joint,
       alpha = alpha,
       cf = if (length(cf_list) > 0) cf_list else NULL,
-      ate_cov = if (length(ate_cov_list) > 0) ate_cov_list else NULL,
       overlap_flag = overlap_flag_list,
       overlap = if (length(overlap_results) > 0) overlap_results else NULL,
       n_extreme = n_extreme_list,
@@ -547,7 +575,9 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
       arms = treatment_arms,
       multiarm = TRUE,
       clusters = clusters,
-      blocks = blocks
+      blocks = blocks,
+      overlap.threshold = overlap.threshold,
+      pscore.bounds = pscore.bounds
     )
   }
 
@@ -619,19 +649,37 @@ summary.balance <- function(object, ...) {
   LINE <- "------------------------------------------------------------------------\n"
   has_effects <- !is.null(object$dim)
 
+  # ── Helper: test statistic, null summary and p-value ─────────────────────
+  # With several classifiers, teststat is a vector and nulldist a matrix (one
+  # column per classifier plus the ensemble); pval is the combined p-value.
+  print_cpt_stats <- function(bt) {
+    if (is.matrix(bt$nulldist)) {
+      cat("   Per classifier (statistic; null mean (SD); p-value):
+")
+      for (j in seq_len(ncol(bt$nulldist))) {
+        cat(sprintf("     %-12s %.4f; %.4f (%.4f); %.4f\n",
+                    paste0(colnames(bt$nulldist)[j], ":"), bt$teststat[j],
+                    mean(bt$nulldist[, j]), stats::sd(bt$nulldist[, j]), bt$pvals[j]))
+      }
+      cat(sprintf("   Combined p-value:    %.4f\n", bt$pval))
+    } else {
+      cat(sprintf("   Test statistic:      %.4f\n", bt$teststat))
+      cat(sprintf("   Null mean (SD):      %.4f (%.4f)\n",
+                  mean(bt$nulldist), stats::sd(bt$nulldist)))
+      cat(sprintf("   P-value:             %.4f\n", bt$pval))
+    }
+  }
+
   # ── Helper: balance test block (test stats + PS diagnostics) ─────────────
   print_balance_block <- function(bt, ps_real, ps_null, passed, alpha) {
     status <- ifelse(passed, "PASS", "FAIL")
     cat(sprintf("   Classifier:          %s\n", paste(bt$class.methods, collapse = ", ")))
     cat(sprintf("   Permutations:        %d\n", bt$perm.N))
-    cat(sprintf("   Test statistic:      %.4f\n", bt$teststat))
-    cat(sprintf("   Null mean (SD):      %.4f (%.4f)\n",
-                mean(bt$nulldist), stats::sd(bt$nulldist)))
-    cat(sprintf("   P-value:             %.4f\n", bt$pval))
+    print_cpt_stats(bt)
     cat(sprintf("   Alpha:               %.2f\n", alpha))
     cat(sprintf("   Result:              %s\n", status))
     cat("\n")
-    cat("   Propensity scores (boosted regression forest):\n")
+    cat("   Propensity scores:\n")
     cat(sprintf("   %-16s  %10s  %10s\n", "", "Real", "Null"))
     cat(sprintf("   %s\n", strrep("-", 40)))
     cat(sprintf("   %-16s  %10.4f  %10.4f\n", "Mean:",
@@ -669,93 +717,50 @@ summary.balance <- function(object, ...) {
                 aipw_res$ci[1],          aipw_res$ci[2]))
   }
 
-  # ── Helper: divergence table + dynamic interpretations ────────────────────
-  # Label col = 28 to fit "AIPW (prop.) vs AIPW (dr)" etc.
-  # Total: 3 + 28 + 2 + 10 + 2 + 9 + 2 + 7 + 2 + 8 = 73 chars (+ 2 sig marker)
-  DIV_ROW <- "   %-28s  %10.4f  %9.4f  %7.3f  %8.4f%s\n"
-
-  # Estimator index map for covariance matrix: dim=1, ipw=2, oadj=3, aipw=4
-  print_divergence_rows <- function(dim_res, ipw_res, aipw_res, oadj_res, alpha, Sigma) {
+  # ── Helper: estimator comparison (descriptive) ────────────────────────────
+  # Each difference is divided by the two estimators' combined standard error,
+  # sqrt(SE_1^2 + SE_2^2). The estimators share data and are positively
+  # correlated, so this overstates the standard error of the difference and the
+  # ratio is conservative. No valid standard error for the differences is
+  # computed, so these are not formal tests.
+  CMP_ROW  <- "   %-28s  %10.4f  %9s%s\n"
+  CMP_FLAG <- 2
+  print_comparison_rows <- function(dim_res, ipw_res, aipw_res, oadj_res) {
     pairs <- list(
-      list(key = "dim_ipw", label = "DiM vs IPW",
-           e1 = dim_res$estimate,        e2 = ipw_res$estimate,
-           idx1 = 1L, idx2 = 2L),
-      list(key = "dim_oa",  label = "DiM vs Outcome-adj.",
-           e1 = dim_res$estimate,        e2 = oadj_res$estimate,
-           idx1 = 1L, idx2 = 3L),
-      list(key = "dim_dr",  label = "DiM vs AIPW",
-           e1 = dim_res$estimate,        e2 = aipw_res$estimate,
-           idx1 = 1L, idx2 = 4L),
-      list(key = "ipw_dr",  label = "IPW vs AIPW",
-           e1 = ipw_res$estimate,        e2 = aipw_res$estimate,
-           idx1 = 2L, idx2 = 4L)
+      list(label = "DiM vs IPW",          a = dim_res, b = ipw_res),
+      list(label = "DiM vs Outcome-adj.", a = dim_res, b = oadj_res),
+      list(label = "DiM vs AIPW",         a = dim_res, b = aipw_res),
+      list(label = "IPW vs AIPW",         a = ipw_res, b = aipw_res)
     )
-
-    # Compute stats for all pairs using the covariance matrix
-    res <- lapply(pairs, function(p) {
-      d  <- p$e1 - p$e2
-      se <- sqrt(Sigma[p$idx1, p$idx1] + Sigma[p$idx2, p$idx2] - 2 * Sigma[p$idx1, p$idx2])
-      z  <- d / se
-      pv <- 2 * stats::pnorm(-abs(z))
-      list(key = p$key, label = p$label,
-           diff = d, se = se, z = z, pval = pv, sig = pv < alpha)
-    })
-    r <- stats::setNames(res, vapply(res, `[[`, character(1L), "key"))
-
-    # Print table
-    any_sig <- any(vapply(res, `[[`, logical(1L), "sig"))
-    for (rv in res) {
-      cat(sprintf(DIV_ROW, rv$label, rv$diff, rv$se, rv$z, rv$pval,
-                  if (rv$sig) " *" else "  "))
+    flagged <- character(0)
+    any_unscaled <- FALSE
+    for (p in pairs) {
+      d <- p$a$estimate - p$b$estimate
+      se <- sqrt(p$a$std.err^2 + p$b$std.err^2)
+      ratio <- if (isTRUE(is.finite(se) && se > 0)) d / se else NA_real_
+      if (is.na(ratio)) any_unscaled <- TRUE
+      big <- isTRUE(abs(ratio) > CMP_FLAG)
+      if (big) flagged <- c(flagged, p$label)
+      cat(sprintf(CMP_ROW, p$label, d,
+                  if (is.na(ratio)) "NA" else sprintf("%.2f", ratio),
+                  if (big) " *" else ""))
     }
-    if (any_sig) cat(sprintf("   * p < %.2f\n", alpha))
     cat("\n")
-
-    # Robustness summary
-    if (!any_sig) {
-      cat("   All four estimators agree closely, indicating the ATE estimate is\n")
-      cat("   robust to the choice of nuisance model specification.\n\n")
-      return(invisible(NULL))
+    if (any_unscaled) {
+      cat("   Some standard errors are zero or undefined, so those differences\n")
+      cat("   cannot be scaled.\n\n")
     }
-
-    cat("   Significant divergences:\n\n")
-
-    # a) DiM vs IPW
-    if (r$dim_ipw$sig) {
-      cat(sprintf(paste0(
-        "   DiM vs IPW: The IPW estimate differs from the unadjusted DiM\n",
-        "   by %.4f units (z = %.3f, p = %.4f), indicating that propensity\n",
-        "   reweighting accounts for this difference.\n\n"
-      ), abs(r$dim_ipw$diff), r$dim_ipw$z, r$dim_ipw$pval))
+    if (length(flagged) > 0) {
+      cat(sprintf("   * More than %g combined standard errors apart:\n     %s.\n",
+                  CMP_FLAG, paste(flagged, collapse = "; ")))
+      cat("   The estimators disagree by more than their sampling noise would\n")
+      cat("   suggest. Inspect covariate balance and the propensity scores before\n")
+      cat("   relying on any single estimator.\n\n")
+    } else if (!any_unscaled) {
+      cat(sprintf("   No two estimates are more than %g combined standard errors apart.\n\n",
+                  CMP_FLAG))
     }
-
-    # b) DiM vs Outcome-adjusted
-    if (r$dim_oa$sig) {
-      cat(sprintf(paste0(
-        "   DiM vs Outcome-adjusted: The outcome-adjusted estimate differs from\n",
-        "   the unadjusted DiM by %.4f units (z = %.3f, p = %.4f), indicating\n",
-        "   that outcome regression adjustment accounts for this difference.\n\n"
-      ), abs(r$dim_oa$diff), r$dim_oa$z, r$dim_oa$pval))
-    }
-
-    # c) DiM vs AIPW
-    if (r$dim_dr$sig) {
-      cat(sprintf(paste0(
-        "   DiM vs AIPW: The AIPW estimate differs from the unadjusted DiM\n",
-        "   by %.4f units (z = %.3f, p = %.4f), reflecting the combined\n",
-        "   effect of propensity and outcome adjustment.\n\n"
-      ), abs(r$dim_dr$diff), r$dim_dr$z, r$dim_dr$pval))
-    }
-
-    # d) IPW vs AIPW
-    if (r$ipw_dr$sig) {
-      cat(sprintf(paste0(
-        "   IPW vs AIPW: Adding outcome regression to propensity reweighting\n",
-        "   changes the estimate by %.4f units (z = %.3f, p = %.4f),\n",
-        "   indicating that outcome modeling captures additional\n",
-        "   covariate-outcome associations beyond reweighting.\n\n"
-      ), abs(r$ipw_dr$diff), r$ipw_dr$z, r$ipw_dr$pval))
-    }
+    invisible(NULL)
   }
 
   # ══════════════════════════════════════════════════════════════════════════
@@ -825,10 +830,7 @@ summary.balance <- function(object, ...) {
     cat(sprintf("   Type:                Joint %d-class test\n", length(object$arms) + 1L))
     cat(sprintf("   Classifier:          %s\n", paste(bt$class.methods, collapse = ", ")))
     cat(sprintf("   Permutations:        %d\n", bt$perm.N))
-    cat(sprintf("   Test statistic:      %.4f\n", bt$teststat))
-    cat(sprintf("   Null mean (SD):      %.4f (%.4f)\n",
-                mean(bt$nulldist), stats::sd(bt$nulldist)))
-    cat(sprintf("   P-value:             %.4f\n", bt$pval))
+    print_cpt_stats(bt)
     cat(sprintf("   Alpha:               %.2f\n", object$alpha))
     cat(sprintf("   Result:              %s\n", status))
     cat("\n")
@@ -839,7 +841,7 @@ summary.balance <- function(object, ...) {
       cat(LINE)
       ps_real <- object$pscores_real[[arm]]
       ps_null <- object$pscores_null[[arm]]
-      cat("   Propensity scores (boosted regression forest):\n")
+      cat("   Propensity scores:\n")
       cat(sprintf("   %-16s  %10s  %10s\n", "", "Real", "Null"))
       cat(sprintf("   %s\n", strrep("-", 40)))
       cat(sprintf("   %-16s  %10.4f  %10.4f\n", "Mean:", mean(ps_real), mean(ps_null)))
@@ -887,16 +889,20 @@ summary.balance <- function(object, ...) {
   EST_HEAD <- sprintf("   %-26s  %9s  %8s  %20s\n",
                       "Estimator", "Estimate", "SE", "95% CI")
   EST_SEP  <- sprintf("   %s\n", strrep("-", 69))
-  # DIV_ROW: 3 + 28 + 2 + 10 + 2 + 9 + 2 + 7 + 2 + 8 = 73 chars (+ 2 for sig marker)
-  DIV_HEAD <- sprintf("   %-28s  %10s  %9s  %7s  %8s\n",
-                      "Comparison", "Difference", "SE(diff)", "z-stat", "p-value")
-  DIV_SEP  <- sprintf("   %s\n", strrep("-", 70))
+  CMP_HEAD <- sprintf("   %-28s  %10s  %9s\n",
+                      "Comparison", "Difference", "Diff/SE")
+  CMP_SEP  <- sprintf("   %s\n", strrep("-", 53))
+  CMP_NOTE <- paste0("   Descriptive only, not formal tests. Diff/SE divides each difference\n",
+                     "   by the two estimators' combined standard error, sqrt(SE1^2 + SE2^2).\n",
+                     "   The estimators are positively correlated, so this is conservative.\n\n")
 
   # ── Helper: overlap warning block ────────────────────────────────────────
   OW_ROW <- "   %-26s  %9.4f  %8.4f  [%8.4f, %8.4f]\n"
   print_overlap_block <- function(n_ext, ov) {
     cat(sprintf("\n   OVERLAP WARNING: %d observations have extreme propensity scores\n", n_ext))
-    cat("   (< 0.05 or > 0.95). Overlap-weighted estimates down-weight these:\n\n")
+    thr <- if (!is.null(object$overlap.threshold)) object$overlap.threshold else c(0.05, 0.95)
+    cat(sprintf("   (< %g or > %g). Overlap-weighted estimates down-weight these:\n\n",
+                thr[1], thr[2]))
     cat(EST_HEAD)
     cat(EST_SEP)
     cat(sprintf(OW_ROW, "IPW (OW)",
@@ -920,12 +926,13 @@ summary.balance <- function(object, ...) {
     }
     cat("\n")
 
-    # Section N+1: Divergence tests
-    cat(sprintf("%d. ESTIMATOR DIVERGENCE TESTS\n", next_sec + 1L))
+    # Section N+1: Estimator comparison
+    cat(sprintf("%d. ESTIMATOR COMPARISON\n", next_sec + 1L))
     cat(LINE)
-    cat(DIV_HEAD)
-    cat(DIV_SEP)
-    print_divergence_rows(object$dim, object$ipw, object$aipw, object$oadj, object$alpha, object$ate_cov)
+    cat(CMP_NOTE)
+    cat(CMP_HEAD)
+    cat(CMP_SEP)
+    print_comparison_rows(object$dim, object$ipw, object$aipw, object$oadj)
 
     next_sec <- next_sec + 2L
 
@@ -945,16 +952,16 @@ summary.balance <- function(object, ...) {
     }
     cat("\n")
 
-    # Divergence tests: one section, arm sub-headers inside
-    cat(sprintf("%d. ESTIMATOR DIVERGENCE TESTS\n", next_sec + 1L))
+    # Estimator comparison: one section, arm sub-headers inside
+    cat(sprintf("%d. ESTIMATOR COMPARISON\n", next_sec + 1L))
     cat(LINE)
+    cat(CMP_NOTE)
     for (arm in object$arms) {
       cat(sprintf("   --- %s vs %s ---\n", arm, object$control))
-      cat(DIV_HEAD)
-      cat(DIV_SEP)
-      print_divergence_rows(object$dim[[arm]], object$ipw[[arm]],
-                            object$aipw[[arm]], object$oadj[[arm]], object$alpha,
-                            object$ate_cov[[arm]])
+      cat(CMP_HEAD)
+      cat(CMP_SEP)
+      print_comparison_rows(object$dim[[arm]], object$ipw[[arm]],
+                            object$aipw[[arm]], object$oadj[[arm]])
     }
 
     next_sec <- next_sec + 2L
@@ -972,25 +979,42 @@ summary.balance <- function(object, ...) {
   cat("   Divergence reveals which adjustment component (propensity vs.\n")
   cat("   outcome) most affects the estimate and warrants investigation.\n")
   cat("\n")
-  cat("   Nuisance models are fit using honest, tuned boosted regression\n")
-  cat("   forests (grf::boosted_regression_forest; honesty = TRUE,\n")
-  cat("   tune.parameters = \"all\"); all predictions are out-of-bag.\n")
+  if (is.null(object$blocks)) {
+    cat("   Propensity scores are out-of-bag predictions from an honest, tuned\n")
+    cat("   boosted regression forest (grf::boosted_regression_forest).\n")
+  } else {
+    cat("   Propensity scores are the within-block treated share plus an honest\n")
+    cat("   regression-forest estimate (grf::regression_forest, out-of-bag) of\n")
+    cat("   covariate-driven deviations from it.\n")
+  }
+  if (!is.null(object$pscore.bounds)) {
+    cat(sprintf("   They are bounded to [%g, %g] before weighting.\n",
+                object$pscore.bounds[1], object$pscore.bounds[2]))
+  }
+  cat("   The outcome model is also an honest, tuned boosted regression\n")
+  cat("   forest; its predictions are out-of-bag.\n")
   cat("   Treatment effects are estimated via grf::causal_forest\n")
-  cat("   and grf::average_treatment_effect (target = \"all\").\n")
-  cat("   Standard errors use the infinitesimal jackknife (IJ) influence\n")
-  cat("   function. DiM SEs use Neyman's separate-variance (Welch) formula.\n")
+  cat("   and grf::average_treatment_effect (target = \"all\"), whose standard\n")
+  cat("   errors come from the variance of the doubly robust scores.\n")
+  if (is.null(object$clusters) && is.null(object$blocks)) {
+    cat("   DiM SEs use Neyman's separate-variance (Welch) formula.\n")
+  } else {
+    cat("   The DiM and its SE come from estimatr::difference_in_means for the\n")
+    cat("   clustered and/or blocked design.\n")
+  }
   if (!is.null(object$clusters)) {
-    cat("   Cluster-robust variance estimators are used throughout (DiM SEs\n")
-    cat("   use cluster means; causal forest SEs account for clustering;\n")
-    cat("   divergence test covariance aggregates scores to cluster level).\n")
+    cat("   The forests and their standard errors account for clustering.\n")
   }
   cat("   All confidence intervals use a normal approximation.\n")
   cat("\n")
   cat("   DiM (difference-in-means)\n")
   cat("     E[Y|W=1] - E[Y|W=0]. No covariate adjustment.\n")
+  if (!is.null(object$blocks)) {
+    cat("     With blocks, a block-size-weighted average of within-block differences.\n")
+  }
   cat("\n")
   cat("   IPW (inverse propensity weighted)\n")
-  cat("     W.hat = boosted-RF propensity; Y.hat = mean(Y) (constant).\n")
+  cat("     W.hat = estimated propensity; Y.hat = mean(Y) (constant).\n")
   cat("     Isolates the effect of propensity score reweighting.\n")
   cat("\n")
   cat("   Outcome-adjusted (regression adjustment)\n")
@@ -1064,6 +1088,20 @@ plot.balance <- function(x, which = "all", combined = TRUE, breaks = 25, ...) {
   mn <- x$balance_test$metric_name
   stat_label <- if (!is.null(mn) && mn %in% names(metric_labels))
     paste("Test Statistic -", metric_labels[mn]) else "Test Statistic"
+
+  # What the null-distribution panel draws. With several classifiers, nulldist
+  # is a matrix; show the ensemble classifier (last column), whose statistic is
+  # the ensemble metric, alongside the combined p-value that decides pass/fail.
+  if (is.matrix(x$balance_test$nulldist)) {
+    k <- ncol(x$balance_test$nulldist)
+    cpt <- list(null = x$balance_test$nulldist[, k], testval = x$balance_test$teststat[k],
+                p_label = "combined p",
+                caption = "\nEnsemble statistic shown; the p-value combines all classifiers.")
+    stat_label <- "Test Statistic - Ensemble"
+  } else {
+    cpt <- list(null = x$balance_test$nulldist, testval = x$balance_test$teststat,
+                p_label = "p", caption = "")
+  }
 
   # Shared theme (matching pdp style)
   g_theme <- function() {
@@ -1145,11 +1183,11 @@ plot.balance <- function(x, which = "all", combined = TRUE, breaks = 25, ...) {
       test_pass <- x$balance_test$pval > x$alpha
       color_select <- ifelse(test_pass, col_pass, col_fail)
       status_text <- ifelse(test_pass, "Pass", "Fail")
-      testval <- x$balance_test$teststat
-      null_df <- data.frame(val = x$balance_test$nulldist)
+      testval <- cpt$testval
+      null_df <- data.frame(val = cpt$null)
 
-      x_min <- floor(min(x$balance_test$nulldist) * 10) / 10
-      x_max <- ceiling(max(c(x$balance_test$nulldist, testval)) * 10) / 10
+      x_min <- floor(min(c(cpt$null, testval)) * 10) / 10
+      x_max <- ceiling(max(c(cpt$null, testval)) * 10) / 10
 
       plots$null_dist <- ggplot2::ggplot(null_df, ggplot2::aes(x = val)) +
         ggdist::stat_histinterval(
@@ -1164,15 +1202,19 @@ plot.balance <- function(x, which = "all", combined = TRUE, breaks = 25, ...) {
         ) +
         ggplot2::geom_vline(xintercept = testval, color = color_select, linewidth = 1.5) +
         ggplot2::annotate("text", x = testval, y = 0.95,
-                          label = sprintf("p = %.3f (%s)", x$balance_test$pval, status_text),
-                          hjust = -0.1, size = 3.5, fontface = "bold", color = color_select) +
+                          label = sprintf("%s = %.3f (%s)", cpt$p_label, x$balance_test$pval, status_text),
+                          # keep the label inside the panel: left of the line when the
+                          # statistic sits in the right half
+                          hjust = if (testval > (x_min + x_max) / 2) 1.1 else -0.1,
+                          size = 3.5, fontface = "bold", color = color_select) +
         g_theme() +
         ggplot2::labs(
           title = "B. Classification Permutation Test",
           x = stat_label,
           y = "Density",
-          caption = sprintf("Note: Classifier = %s, alpha = %.2f.",
-                            paste(x$balance_test$class.methods, collapse = ", "), x$alpha)
+          caption = sprintf("Note: Classifier = %s, alpha = %.2f.%s",
+                            paste(x$balance_test$class.methods, collapse = ", "), x$alpha,
+                            cpt$caption)
         ) +
         ggplot2::scale_x_continuous(limits = c(x_min, x_max), expand = c(0, 0)) +
         ggplot2::scale_y_continuous(expand = c(0, 0))
@@ -1331,11 +1373,11 @@ plot.balance <- function(x, which = "all", combined = TRUE, breaks = 25, ...) {
       test_pass <- x$balance_test$pval > x$alpha
       color_select <- ifelse(test_pass, col_pass, col_fail)
       status_text <- ifelse(test_pass, "Pass", "Fail")
-      testval <- x$balance_test$teststat
-      null_df <- data.frame(val = x$balance_test$nulldist)
+      testval <- cpt$testval
+      null_df <- data.frame(val = cpt$null)
 
-      x_min <- floor(min(x$balance_test$nulldist) * 10) / 10
-      x_max <- ceiling(max(c(x$balance_test$nulldist, testval)) * 10) / 10
+      x_min <- floor(min(c(cpt$null, testval)) * 10) / 10
+      x_max <- ceiling(max(c(cpt$null, testval)) * 10) / 10
 
       plots$null_dist <- ggplot2::ggplot(null_df, ggplot2::aes(x = val)) +
         ggdist::stat_histinterval(
@@ -1350,16 +1392,20 @@ plot.balance <- function(x, which = "all", combined = TRUE, breaks = 25, ...) {
         ) +
         ggplot2::geom_vline(xintercept = testval, color = color_select, linewidth = 1.5) +
         ggplot2::annotate("text", x = testval, y = 0.95,
-                          label = sprintf("p = %.3f (%s)", x$balance_test$pval, status_text),
-                          hjust = -0.1, size = 3.5, fontface = "bold", color = color_select) +
+                          label = sprintf("%s = %.3f (%s)", cpt$p_label, x$balance_test$pval, status_text),
+                          # keep the label inside the panel: left of the line when the
+                          # statistic sits in the right half
+                          hjust = if (testval > (x_min + x_max) / 2) 1.1 else -0.1,
+                          size = 3.5, fontface = "bold", color = color_select) +
         g_theme() +
         ggplot2::labs(
           title = "B. Joint Classification Permutation Test",
           x = stat_label,
           y = "Density",
-          caption = sprintf("Note: Joint %d-class test. Classifier = %s, alpha = %.2f.",
+          caption = sprintf("Note: Joint %d-class test. Classifier = %s, alpha = %.2f.%s",
                             length(x$arms) + 1L,
-                            paste(x$balance_test$class.methods, collapse = ", "), x$alpha)
+                            paste(x$balance_test$class.methods, collapse = ", "), x$alpha,
+                            cpt$caption)
         ) +
         ggplot2::scale_x_continuous(limits = c(x_min, x_max), expand = c(0, 0)) +
         ggplot2::scale_y_continuous(expand = c(0, 0))

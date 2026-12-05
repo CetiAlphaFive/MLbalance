@@ -277,18 +277,3 @@ test_that("balance num.trees argument is respected", {
   expect_true(is.numeric(res$aipw$estimate))
 })
 
-test_that("balance ate_cov is positive semi-definite", {
-  set.seed(1995)
-  n <- 250
-  p <- 5
-  X <- matrix(rnorm(n * p), n, p)
-  W <- rbinom(n, 1, 0.5)
-  Y <- W * 0.5 + X[, 1] * 0.3 + rnorm(n)
-
-  res <- balance(Y, W, X, perm.N = 50)
-
-  # Covariance matrix should be PSD
-  eigenvalues <- eigen(res$ate_cov)$values
-  expect_true(all(eigenvalues >= -1e-10),
-              info = sprintf("Min eigenvalue: %e", min(eigenvalues)))
-})

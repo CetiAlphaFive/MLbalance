@@ -546,7 +546,7 @@ test_that("summary.balance works for multi-arm with Y", {
 
   expect_output(summary(res), "COVARIATE BALANCE ASSESSMENT")
   expect_output(summary(res), "TREATMENT EFFECT ESTIMATION")
-  expect_output(summary(res), "ESTIMATOR DIVERGENCE TESTS")
+  expect_output(summary(res), "ESTIMATOR COMPARISON")
 })
 
 # ============================================================================
@@ -683,7 +683,7 @@ test_that("print.balance shows design info with clusters", {
 # BALANCE: summary with clusters (mentions cluster-robust)
 # ============================================================================
 
-test_that("summary.balance mentions cluster-robust when clusters provided", {
+test_that("summary.balance mentions clustering when clusters provided", {
   set.seed(1995)
   n <- 250
   p <- 5
@@ -695,7 +695,7 @@ test_that("summary.balance mentions cluster-robust when clusters provided", {
 
   res <- balance(Y = Y, W = W, X = X, perm.N = 50, clusters = cluster_id)
 
-  expect_output(summary(res), "Cluster-robust")
+  expect_output(summary(res), "account for clustering")
 })
 
 # ============================================================================

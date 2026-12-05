@@ -20,6 +20,7 @@ balance(
   blocks = NULL,
   num.trees = 2000,
   overlap.threshold = c(0.05, 0.95),
+  pscore.bounds = c(0.01, 0.99),
   fastcpt.args = list()
 )
 
@@ -57,7 +58,10 @@ effect standard errors use cluster-robust variance estimators. Treatment must be
 within each cluster.}
 
 \item{blocks}{Optional vector of block identifiers (same length as \code{W}). When provided,
-permutations in the balance test are restricted to within each block.}
+permutations in the balance test are restricted to within each block, the
+difference-in-means is the blocked estimator, and propensity scores start from the
+treated share of units within each block (see Details). If \code{clusters} is also
+given, each cluster must lie within a single block.}
 
 \item{num.trees}{Number of trees used in \code{grf::causal_forest()} for treatment
 effect estimation. Default is 2000.}
@@ -67,6 +71,11 @@ score thresholds for flagging overlap issues. Default is \code{c(0.05, 0.95)}.
 When any propensity scores fall outside these bounds, overlap-weighted estimates
 are automatically computed.}
 
+\item{pscore.bounds}{Numeric vector of length 2, strictly inside (0, 1), giving the
+lower and upper bounds applied to the estimated propensity scores before they are
+used as weights. Default is \code{c(0.01, 0.99)}, which caps inverse propensity
+weights at 100. A warning is issued when any score is moved.}
+
 \item{fastcpt.args}{A named list of additional arguments to pass to \code{\link{fastcpt}}.
 For example, \code{fastcpt.args = list(parallel = TRUE, leaveout = 0.2)}.
 You can also pass classifier-specific hyperparameters through this list, e.g.,
@@ -74,7 +83,10 @@ You can also pass classifier-specific hyperparameters through this list, e.g.,
 \code{list(classifier.args = list(ferns = 1000))} for rFerns, or
 \code{list(classifier.args = list(nfolds = 10))} for cv.glmnet.
 You can also use this to run an ensemble of classifiers:
-\code{fastcpt.args = list(class.methods = c("ferns", "forest"))}.}
+\code{fastcpt.args = list(class.methods = c("ferns", "forest"))}.
+\code{Z}, \code{T}, \code{clusters} and \code{blocks} cannot be set here (use
+\code{W}, \code{X}, \code{clusters} and \code{blocks}). An \code{alpha} given
+here takes precedence over the \code{alpha} argument.}
 
 \item{x}{A balance result object.}
 
@@ -95,30 +107,32 @@ supplied). "all" resolves to all available panels.}
 }
 \value{
 A list of class "balance" containing:
-\item{balance_test}{Results from fastcpt including p-value and propensity scores. For multi-arm, a named list with one entry per treatment arm.}
+\item{balance_test}{The \code{\link{fastcpt}} result (p-value, test statistic, null distribution). For multi-arm treatments this is a single joint K-class test.}
 \item{dim}{Difference-in-means estimate with standard error and confidence interval (only if \code{Y} is provided). For multi-arm, a named list.}
-\item{ipw}{IPW estimate using propensity scores from the boosted regression forest, with SE and CI (only if \code{Y} is provided). For multi-arm, a named list.}
+\item{ipw}{IPW estimate using the estimated propensity scores, with SE and CI (only if \code{Y} is provided). For multi-arm, a named list.}
 \item{aipw}{AIPW (doubly robust) estimate from causal forest (with propensity weighting) with standard error and CI (only if \code{Y} is provided). For multi-arm, a named list.}
 \item{oadj}{Outcome-adjusted estimate from causal forest (no propensity weighting) with SE and CI (only if \code{Y} is provided). For multi-arm, a named list.}
-\item{passed}{Logical indicating whether the balance test passed. For multi-arm, a named logical vector.}
+\item{passed}{Logical indicating whether the balance test passed (for multi-arm, the joint test).}
 \item{alpha}{The significance level used.}
 \item{cf}{The fitted causal_forest object(s) for advanced users (only if \code{Y} is provided). For multi-arm, a named list.}
 \item{imp.predictors}{Variable importance scores from the propensity model, computed via \code{\link{vip}}. For multi-arm, a named list.}
 \item{control}{The control level used.}
 \item{arms}{Character vector of treatment arm names (excluding control).}
 \item{multiarm}{Logical indicating whether this is a multi-arm analysis.}
-\item{overlap_flag}{Logical indicating whether overlap issues were detected.}
+\item{overlap_flag}{Logical indicating whether overlap issues were detected (scores outside \code{overlap.threshold}, counted before bounding).}
 \item{overlap}{Overlap-weighted estimates (if \code{overlap_flag} is \code{TRUE}).}
 \item{n_extreme}{Number of observations with extreme propensity scores.}
-\item{pscores_real}{Propensity scores from the real treatment assignment.}
-\item{pscores_null}{Propensity scores from a permuted treatment assignment.}
+\item{pscores_real}{Propensity scores from the real treatment assignment, bounded to \code{pscore.bounds}. For multi-arm, a named list.}
+\item{pscores_null}{Propensity scores from a permuted treatment assignment. For multi-arm, a named list.}
+\item{pscores_arm}{Arm membership (0 = control, 1 = treated) aligned with \code{pscores_real}. For multi-arm, a named list.}
 \item{n}{Number of observations.}
 \item{n_treated}{Number of treated units (binary case).}
 \item{n_control}{Number of control units (binary case).}
-\item{n_per_arm}{Named vector of sample sizes per arm (multi-arm case).}
+\item{n_per_arm}{Named list with the control and treated sample sizes of each pairwise comparison (multi-arm case).}
 \item{clusters}{Cluster identifiers (if provided).}
 \item{blocks}{Block identifiers (if provided).}
-\item{ate_cov}{Covariance matrix of ATE estimates (used in divergence tests).}
+\item{overlap.threshold}{The overlap thresholds used.}
+\item{pscore.bounds}{The propensity score bounds used.}
 }
 \description{
 A unified function for covariate balance assessment and treatment effect estimation.
@@ -130,6 +144,21 @@ Supports both binary and multi-arm treatments. For multi-arm treatments, pairwis
 are made between each treatment arm and the control group.
 
 Diagnostic plots for a fitted \code{balance} object.
+}
+\details{
+Propensity scores are out-of-bag predictions from an honest, tuned
+\code{grf::boosted_regression_forest}. When \code{blocks} is supplied, assignment
+probabilities differ across blocks by design, so the propensity score is instead
+the treated share of units within the block plus an honest
+\code{grf::regression_forest} estimate of covariate-driven deviations from that
+share. Neither model is constrained to \code{[0, 1]}, so scores are bounded to
+\code{pscore.bounds} before they enter the IPW and AIPW estimators. The outcome
+model is also a tuned \code{grf::boosted_regression_forest}.
+
+\code{summary()} compares the four estimators descriptively, reporting each
+difference divided by the two estimators' combined standard error
+(\code{sqrt(SE1^2 + SE2^2)}). The estimators are positively correlated, so
+this ratio is conservative. These are not formal tests.
 }
 \examples{
 \donttest{
