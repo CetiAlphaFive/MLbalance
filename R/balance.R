@@ -145,8 +145,8 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
   .validate_clusters_blocks(clusters, blocks, length(W), paired = FALSE)
   if (!is.null(clusters)) .validate_clusters_treatment(W, clusters)
 
-  # Determine control level
-  W_factor <- as.factor(W)
+  # Determine control level (unused factor levels are not treatment arms)
+  W_factor <- droplevels(as.factor(W))
   all_levels <- levels(W_factor)
 
   if (is.null(control)) {
@@ -237,6 +237,9 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
     X_matrix_sub <- X_matrix[idx, , drop = FALSE]
     Y_sub <- if (!is.null(Y)) Y[idx] else NULL
     clusters_sub <- if (!is.null(clusters)) clusters[idx] else NULL
+    # grf accepts only integer-valued numeric cluster IDs (and re-codes them
+    # internally in sorted order), so hand it integer codes of the same ordering.
+    clusters_grf <- if (!is.null(clusters_sub)) as.integer(factor(clusters_sub)) else NULL
     blocks_sub <- if (!is.null(blocks)) blocks[idx] else NULL
 
     # Augment covariate matrix with block dummies for grf (which has no blocks arg)
@@ -297,7 +300,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
       honesty = TRUE,
       tune.parameters = "all",
       seed = seed,
-      clusters = clusters_sub
+      clusters = clusters_grf
     ))
     pscores_real_list[[arm_name]] <- as.numeric(prop_real$predictions)
     # Per-unit arm membership aligned to pscores_real (same idx subset, same order):
@@ -333,7 +336,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
       honesty = TRUE,
       tune.parameters = "all",
       seed = seed,
-      clusters = clusters_sub
+      clusters = clusters_grf
     ))
     pscores_null_list[[arm_name]] <- as.numeric(prop_null$predictions)
 
@@ -374,7 +377,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
         honesty = TRUE,
         tune.parameters = "all",
         seed = seed,
-        clusters = clusters_sub
+        clusters = clusters_grf
       ))
       Y_hat <- as.numeric(outcome_forest$predictions)
 
@@ -387,7 +390,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
         Y.hat = rep(mean(Y_sub), length(Y_sub)),
         seed  = seed,
         num.trees = num.trees,
-        clusters = clusters_sub
+        clusters = clusters_grf
       )
       ate_ipw <- grf::average_treatment_effect(cf_ipw, target.sample = "all")
       ipw_results[[arm_name]] <- list(
@@ -405,7 +408,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
         Y.hat = Y_hat,
         seed  = seed,
         num.trees = num.trees,
-        clusters = clusters_sub
+        clusters = clusters_grf
       )
       ate_const <- grf::average_treatment_effect(cf_const, target.sample = "all")
       oadj_results[[arm_name]] <- list(
@@ -423,7 +426,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
         Y.hat = Y_hat,
         seed  = seed,
         num.trees = num.trees,
-        clusters = clusters_sub
+        clusters = clusters_grf
       )
       cf_list[[arm_name]] <- cf
       ate <- grf::average_treatment_effect(cf, target.sample = "all")

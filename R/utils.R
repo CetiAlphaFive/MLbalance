@@ -74,12 +74,24 @@ utils::globalVariables(character(0))
   }
   if (paired && !is.null(blocks))
     stop("Cannot use both 'paired' and 'blocks'.", call. = FALSE)
+  if (paired && !is.null(clusters))
+    stop("Cannot use both 'paired' and 'clusters'.", call. = FALSE)
+  if (!is.null(clusters) && !is.null(blocks)) {
+    # Cluster-level permutation within blocks is only defined when every
+    # cluster lies inside one block.
+    spans <- vapply(split(as.character(blocks), as.character(clusters)),
+                    function(b) length(unique(b)) > 1L, logical(1))
+    if (any(spans))
+      stop(sprintf("Each cluster must be contained within a single block. Cluster(s) spanning blocks: %s",
+                   paste(names(spans)[spans], collapse = ", ")), call. = FALSE)
+  }
 }
 
 #' @keywords internal
 #' @noRd
 .validate_clusters_treatment <- function(T, clusters) {
-  constant <- tapply(T, clusters, function(x) length(unique(x)) == 1L)
+  # factor() drops unused cluster levels, which tapply() would return as NA
+  constant <- tapply(T, factor(clusters), function(x) length(unique(x)) == 1L)
   if (!all(constant)) {
     bad <- names(constant)[!constant]
     stop(sprintf("Treatment is not constant within cluster(s): %s",
@@ -107,22 +119,28 @@ utils::globalVariables(character(0))
 #' @noRd
 .permute_treatment <- function(T, clusters = NULL, blocks = NULL) {
   n <- length(T)
-  original_class <- class(T)
-  original_mode <- storage.mode(T)
 
   if (is.null(clusters) && is.null(blocks)) {
     return(T[sample(n)])
   }
+
+  # Cluster-level shuffle among the rows `idx`: for each row, the row whose
+  # label it receives. Callers index T by these rows, which keeps T's class and
+  # factor levels (moving label values around does not: tapply() on a factor
+  # returns integer codes). Source clusters are taken in level order and
+  # assigned in order of first appearance; changing that pairing, or the number
+  # of sample() calls, changes seeded results.
+  perm_cluster_rows <- function(idx) {
+    f <- factor(clusters[idx])              # drops unused cluster levels
+    cl <- as.character(f)
+    first <- idx[match(levels(f), cl)]      # first row of each cluster
+    src <- first[sample(length(first))]
+    src[match(cl, unique(cl))]
+  }
+
   if (!is.null(clusters) && is.null(blocks)) {
     # Shuffle cluster-level labels, map back
-    uclust <- unique(clusters)
-    clust_labels <- as.vector(tapply(T, clusters, function(x) x[1L]))
-    names(clust_labels) <- uclust
-    perm_labels <- clust_labels[sample(length(clust_labels))]
-    names(perm_labels) <- uclust
-    result <- as.vector(unname(perm_labels[as.character(clusters)]))
-    storage.mode(result) <- original_mode
-    return(result)
+    return(unname(T[perm_cluster_rows(seq_len(n))]))
   }
   if (is.null(clusters) && !is.null(blocks)) {
     # Within-block permutation of individual units
@@ -137,12 +155,7 @@ utils::globalVariables(character(0))
   newT <- T
   for (b in unique(blocks)) {
     b_idx <- which(blocks == b)
-    b_clusters <- unique(clusters[b_idx])
-    clust_labels <- as.vector(tapply(T[b_idx], clusters[b_idx], function(x) x[1L]))
-    names(clust_labels) <- b_clusters
-    perm_labels <- clust_labels[sample(length(clust_labels))]
-    names(perm_labels) <- b_clusters
-    newT[b_idx] <- as.vector(unname(perm_labels[as.character(clusters[b_idx])]))
+    newT[b_idx] <- T[perm_cluster_rows(b_idx)]
   }
   return(newT)
 }

@@ -1,3 +1,30 @@
+# MLbalance (development version)
+
+Bug fixes. Results from calls that already ran correctly are unchanged for a
+given seed.
+
+* `clusters` and `blocks` can now be used together with any treatment coding.
+  The within-block cluster permutation previously assumed treatment was coded
+  `1, ..., K`: other codings (such as `0/1` or character labels) failed, and a
+  factor with reordered levels could change the number of treated units per
+  block.
+* Cluster identifiers can now be character vectors or factors with unused
+  levels, in both `fastcpt()` and `balance()`.
+* Unused factor levels in the treatment variable are now dropped by `fastcpt()`
+  and `balance()`. Previously an empty level was treated as an additional arm,
+  which made the `fastcpt()` test statistic uninformative and stopped
+  `balance()` with an error.
+* `fastcpt(class.methods = "lm")` no longer mistakes a covariate named `y` for
+  the response.
+* `fastcpt(parallel = TRUE)` now reports an error raised in a worker, matching
+  the serial behaviour.
+* Stricter input checks:
+    * `fastcpt(paired = TRUE)` cannot be combined with `clusters`, which the
+      paired permutation does not use.
+    * When `clusters` and `blocks` are both supplied, each cluster must lie
+      within a single block.
+    * In `fastcpt()`, `T` must have one entry per row of `Z`.
+
 # MLbalance 0.2.1
 
 * `fastcpt(metric = ...)` now defaults to `NULL`, which auto-selects the test

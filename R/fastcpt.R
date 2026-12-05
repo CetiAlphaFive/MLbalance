@@ -23,7 +23,7 @@ utils::globalVariables(c("pkgs"))
 #' }
 #'
 #' @param Z The data. An n by p matrix, where n is the number of observations, and p is the number of covariates.
-#' @param T The treatment variable. Is converted to a factor.
+#' @param T The treatment variable. Is converted to a factor; unused factor levels are dropped.
 #' @param leaveout The number of observations from each treatment group to include in the test set. If 0, no data is left out and the in-sample test statistic is used. (See note below.) If an integer greater than or equal to 1, the number of observations from each treatment group to leave out. Values between 0 and 1 are converted to \code{ceiling(min(table(T))*leaveout)}.
 #' @param class.methods A character vector of the different classification methods to use. Can be "forest", "ferns", "glmnet2", "lm", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well. "rpart", "lda", and "qda" require their respective Suggests packages to be installed.
 #' @param metric Which test statistic to use. Can be "rate" (classification
@@ -63,7 +63,7 @@ utils::globalVariables(c("pkgs"))
 #'   splitrule. \code{write.forest} is managed automatically and cannot be
 #'   overridden: it is \code{FALSE} when \code{leaveout = 0} (the out-of-bag path
 #'   stores no forest) and \code{TRUE} otherwise.
-#' @param clusters Optional vector of cluster identifiers (same length as \code{T}). When provided, permutations shuffle treatment labels at the cluster level rather than the individual level. Treatment must be constant within each cluster.
+#' @param clusters Optional vector of cluster identifiers (same length as \code{T}). When provided, permutations shuffle treatment labels at the cluster level rather than the individual level. Treatment must be constant within each cluster. Cannot be used together with \code{paired}. When \code{blocks} is also given, each cluster must lie within a single block.
 #' @param blocks Optional vector of block identifiers (same length as \code{T}). When provided, permutations are restricted to within each block. Cannot be used together with \code{paired}.
 #'
 #' @return A list containing:
@@ -130,6 +130,8 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     # Input validation
     if (!is.matrix(Z) && !is.data.frame(Z))
         stop("Z must be a matrix or data frame.", call. = FALSE)
+    if (length(T) != nrow(Z))
+        stop("T must have the same length as the number of rows of Z.", call. = FALSE)
     if (any(is.na(Z)))
         warning("Z contains NA or NaN values. Results may be unreliable; consider imputing before running fastcpt().", call. = FALSE)
     if (any(is.na(T)))
@@ -165,7 +167,9 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     .validate_clusters_blocks(clusters, blocks, length(T), paired)
     if (!is.null(clusters)) .validate_clusters_treatment(T, clusters)
 
-    T = as.factor(T)
+    # Drop unused factor levels: an empty class would otherwise be scored as a
+    # treatment arm (e.g. a multi-arm factor subset to two arms).
+    T = droplevels(as.factor(T))
     set.seed(R.seed)
     train.methods = .gettrainmethods(class.methods, classifier.args, leaveout)
     test.methods = .gettestmethods(class.methods)
@@ -249,6 +253,13 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
                .getteststat = .getteststat, .train = .train,
                .applyclassifiers = .applyclassifiers, .softmax = .softmax,
                pkgs = .packages(), perm_Ts = perm_Ts, perm_seeds = perm_seeds)[]
+
+            # A failed worker returns an error value instead of a matrix; stop
+            # (as the serial path does) rather than fill nulldist with it.
+            failed <- vapply(results, mirai::is_error_value, logical(1))
+            if (any(failed))
+                stop("fastcpt() parallel worker failed: ",
+                     as.character(results[[which(failed)[1L]]]), call. = FALSE)
 
             # Reassemble results
             for (k in seq_along(chunk_ids)) {
@@ -618,9 +629,12 @@ function (method, classifier.args = list(), leaveout = 0)
             if (length(levels(T)) != 2)
                 stop("lm supports binary T only.")
             X <- as.data.frame(Z)
-            y <- as.integer(T) - 1L
-            fit <- stats::lm(y ~ ., data = X)
-            list(fit = fit, cols = colnames(X))
+            cols <- colnames(X)
+            # Keep the response inside the data under a reserved name, so a
+            # covariate that happens to be called `y` cannot stand in for it.
+            X[[".fastcpt.y"]] <- as.integer(T) - 1L
+            fit <- stats::lm(.fastcpt.y ~ ., data = X)
+            list(fit = fit, cols = cols)
         }
     }
     else if (method == "rpart") {
