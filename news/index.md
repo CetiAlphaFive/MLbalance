@@ -53,6 +53,36 @@
 - Permutation seeds no longer overflow for seeds near the integer
   maximum.
 
+### Smaller fixes
+
+- A covariate named `T` no longer breaks
+  [`fastcpt()`](https://cetialphafive.github.io/MLbalance/reference/fastcpt.md).
+- A factor or character covariate together with missing values in `X` no
+  longer stops
+  [`balance()`](https://cetialphafive.github.io/MLbalance/reference/balance.md):
+  rows with missing values are kept.
+- [`fastcpt()`](https://cetialphafive.github.io/MLbalance/reference/fastcpt.md)
+  warns when the p-value is `NA`, and gives clear errors for a
+  non-positive `perm.N` and for a treatment with a single value.
+  [`balance()`](https://cetialphafive.github.io/MLbalance/reference/balance.md)
+  gives clear errors when `X` is not a matrix or data frame, and when
+  `class.method` or `control` has more than one element.
+- [`print()`](https://rdrr.io/r/base/print.html) and
+  [`summary()`](https://rdrr.io/r/base/summary.html) for `balance`
+  objects report extreme propensity scores even when `Y` is not
+  supplied, and [`print()`](https://rdrr.io/r/base/print.html) shows the
+  design for multi-arm treatments.
+- [`plot()`](https://rdrr.io/r/graphics/plot.default.html) for `balance`
+  objects rejects unknown `which` values instead of returning an empty
+  list, and needs `distributional` only for the treatment effect panel.
+- The significance level is printed in full rather than rounded to two
+  decimals, the `"mse"` statistic is labelled as negative MSE,
+  [`summary()`](https://rdrr.io/r/base/summary.html) for `fastcpt`
+  objects names all classifiers, and `teststat` is named when several
+  classifiers are used.
+- An error raised before any random numbers are drawn no longer produces
+  a spurious warning about `.Random.seed`.
+
 ### Design arguments and input checks
 
 Results from calls that already ran correctly are unchanged for a given

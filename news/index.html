@@ -63,6 +63,19 @@
 <li>Permutation seeds no longer overflow for seeds near the integer maximum.</li>
 </ul></div>
 <div class="section level3">
+<h3 id="smaller-fixes-development-version">Smaller fixes<a class="anchor" aria-label="anchor" href="#smaller-fixes-development-version"></a></h3>
+<ul><li>A covariate named <code>T</code> no longer breaks <code><a href="../reference/fastcpt.html">fastcpt()</a></code>.</li>
+<li>A factor or character covariate together with missing values in <code>X</code> no longer stops <code><a href="../reference/balance.html">balance()</a></code>: rows with missing values are kept.</li>
+<li>
+<code><a href="../reference/fastcpt.html">fastcpt()</a></code> warns when the p-value is <code>NA</code>, and gives clear errors for a non-positive <code>perm.N</code> and for a treatment with a single value. <code><a href="../reference/balance.html">balance()</a></code> gives clear errors when <code>X</code> is not a matrix or data frame, and when <code>class.method</code> or <code>control</code> has more than one element.</li>
+<li>
+<code><a href="https://rdrr.io/r/base/print.html" class="external-link">print()</a></code> and <code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code> for <code>balance</code> objects report extreme propensity scores even when <code>Y</code> is not supplied, and <code><a href="https://rdrr.io/r/base/print.html" class="external-link">print()</a></code> shows the design for multi-arm treatments.</li>
+<li>
+<code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code> for <code>balance</code> objects rejects unknown <code>which</code> values instead of returning an empty list, and needs <code>distributional</code> only for the treatment effect panel.</li>
+<li>The significance level is printed in full rather than rounded to two decimals, the <code>"mse"</code> statistic is labelled as negative MSE, <code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code> for <code>fastcpt</code> objects names all classifiers, and <code>teststat</code> is named when several classifiers are used.</li>
+<li>An error raised before any random numbers are drawn no longer produces a spurious warning about <code>.Random.seed</code>.</li>
+</ul></div>
+<div class="section level3">
 <h3 id="design-arguments-and-input-checks-development-version">Design arguments and input checks<a class="anchor" aria-label="anchor" href="#design-arguments-and-input-checks-development-version"></a></h3>
 <p>Results from calls that already ran correctly are unchanged for a given seed.</p>
 <ul><li>

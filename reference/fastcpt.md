@@ -95,7 +95,10 @@ print(x, ...)
   metric is auto-selected: out-of-bag backends ("forest" and "ferns") at
   `leaveout = 0` use "rate" (the out-of-bag classification accuracy
   rate), and every other case uses the softer, recommended
-  "probability". Pass an explicit value to override.
+  "probability". Pass an explicit value to override. A function taking
+  the matrix of predicted class probabilities and the treatment factor,
+  and returning a single number (larger meaning better classification),
+  may also be supplied.
 
 - ensemble.metric:
 
@@ -120,7 +123,10 @@ print(x, ...)
   provided, permutations shuffle treatment labels at the cluster level
   rather than the individual level. Treatment must be constant within
   each cluster. Cannot be used together with `paired`. When `blocks` is
-  also given, each cluster must lie within a single block.
+  also given, each cluster must lie within a single block. When clusters
+  differ in size, the number of treated units varies across
+  permutations; the test remains valid, but how readily it rejects then
+  depends on how balanced the realized arm sizes are.
 
 - blocks:
 
@@ -203,8 +209,9 @@ print(x, ...)
   [`ranger::ranger`](http://imbs-hl.github.io/ranger/reference/ranger.md)
   may additionally be supplied (e.g. `splitrule`, `num.random.splits`,
   `min.node.size`, `sample.fraction`, `replace`); keys not recognized by
-  `ranger` are ignored for the forest backend. The forest backend
-  defaults to 100 extremely-randomized trees
+  `ranger` are ignored for the forest backend, and `formula`, `data`,
+  `x`, `y`, `probability` and `num.threads` are set internally. The
+  forest backend defaults to 100 extremely-randomized trees
   (`splitrule = "extratrees"`, `num.random.splits = 1`); it
   automatically falls back to `splitrule = "gini"` when the data contain
   missing values (extratrees cannot handle `NA`) and the user has not

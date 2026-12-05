@@ -194,7 +194,9 @@ supplied). "all" resolves to all available panels.</p></dd>
 
 
 <dt id="arg-combined">combined<a class="anchor" aria-label="anchor" href="#arg-combined"></a></dt>
-<dd><p>Logical. If TRUE, displays all three plots in a combined panel. Default is TRUE.</p></dd>
+<dd><p>Logical. If TRUE (the default), the selected panels are returned as a
+single combined plot (requires <code>patchwork</code>). If FALSE, they are returned as a
+named list of ggplot objects, or a single ggplot when only one panel is selected.</p></dd>
 
 
 <dt id="arg-breaks">breaks<a class="anchor" aria-label="anchor" href="#arg-breaks"></a></dt>
@@ -359,6 +361,7 @@ this ratio is conservative. These are not formal tests.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    ----------------------------------------</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    Diff. in means:      -0.0005</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    Ratio of SDs:        0.7474</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    Extreme scores:      0 (below 0.05 or above 0.95)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 3. INTERPRETATION</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> ------------------------------------------------------------------------</span>

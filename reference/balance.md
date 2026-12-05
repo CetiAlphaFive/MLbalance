@@ -162,8 +162,10 @@ plot(x, which = "all", combined = TRUE, breaks = 25, ...)
 
 - combined:
 
-  Logical. If TRUE, displays all three plots in a combined panel.
-  Default is TRUE.
+  Logical. If TRUE (the default), the selected panels are returned as a
+  single combined plot (requires `patchwork`). If FALSE, they are
+  returned as a named list of ggplot objects, or a single ggplot when
+  only one panel is selected.
 
 - breaks:
 
@@ -375,6 +377,7 @@ summary(result)
 #>    ----------------------------------------
 #>    Diff. in means:      -0.0005
 #>    Ratio of SDs:        0.7474
+#>    Extreme scores:      0 (below 0.05 or above 0.95)
 #> 
 #> 3. INTERPRETATION
 #> ------------------------------------------------------------------------

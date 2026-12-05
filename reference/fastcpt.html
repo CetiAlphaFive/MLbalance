@@ -138,7 +138,10 @@ accuracy), "mse", "logscore", or "probability". If left <code>NULL</code> (the
 default) the metric is auto-selected: out-of-bag backends ("forest" and
 "ferns") at <code>leaveout = 0</code> use "rate" (the out-of-bag classification
 accuracy rate), and every other case uses the softer, recommended
-"probability". Pass an explicit value to override.</p></dd>
+"probability". Pass an explicit value to override. A function taking the
+matrix of predicted class probabilities and the treatment factor, and
+returning a single number (larger meaning better classification), may also
+be supplied.</p></dd>
 
 
 <dt id="arg-ensemble-metric">ensemble.metric<a class="anchor" aria-label="anchor" href="#arg-ensemble-metric"></a></dt>
@@ -150,7 +153,7 @@ accuracy rate), and every other case uses the softer, recommended
 
 
 <dt id="arg-clusters">clusters<a class="anchor" aria-label="anchor" href="#arg-clusters"></a></dt>
-<dd><p>Optional vector of cluster identifiers (same length as <code>T</code>). When provided, permutations shuffle treatment labels at the cluster level rather than the individual level. Treatment must be constant within each cluster. Cannot be used together with <code>paired</code>. When <code>blocks</code> is also given, each cluster must lie within a single block.</p></dd>
+<dd><p>Optional vector of cluster identifiers (same length as <code>T</code>). When provided, permutations shuffle treatment labels at the cluster level rather than the individual level. Treatment must be constant within each cluster. Cannot be used together with <code>paired</code>. When <code>blocks</code> is also given, each cluster must lie within a single block. When clusters differ in size, the number of treated units varies across permutations; the test remains valid, but how readily it rejects then depends on how balanced the realized arm sizes are.</p></dd>
 
 
 <dt id="arg-blocks">blocks<a class="anchor" aria-label="anchor" href="#arg-blocks"></a></dt>
@@ -212,7 +215,8 @@ For <code>class.methods = "forest"</code>, any argument accepted by
 <code><a href="http://imbs-hl.github.io/ranger/reference/ranger.html" class="external-link">ranger::ranger</a></code> may additionally be supplied (e.g. <code>splitrule</code>,
 <code>num.random.splits</code>, <code>min.node.size</code>, <code>sample.fraction</code>,
 <code>replace</code>); keys not recognized by <code>ranger</code> are ignored for the
-forest backend. The forest backend defaults to 100 extremely-randomized trees
+forest backend, and <code>formula</code>, <code>data</code>, <code>x</code>, <code>y</code>,
+<code>probability</code> and <code>num.threads</code> are set internally. The forest backend defaults to 100 extremely-randomized trees
 (<code>splitrule = "extratrees"</code>, <code>num.random.splits = 1</code>); it
 automatically falls back to <code>splitrule = "gini"</code> when the data contain
 missing values (extratrees cannot handle <code>NA</code>) and the user has not set a
