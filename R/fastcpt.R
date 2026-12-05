@@ -403,6 +403,25 @@ function (comb.method)
     return(rval)
 }
 
+#' Mean class probabilities over classifiers
+#'
+#' Averages an n x C x K array of class probabilities over the C classifiers,
+#' giving an n x K matrix (also when n is 1). Equivalent to
+#' `apply(class.output, c(1, 3), mean)` without one mean() call per cell; with
+#' a single classifier the slice is returned as it is.
+#' @keywords internal
+#' @noRd
+.ensemble.meanprob <- function(class.output) {
+    d <- dim(class.output)
+    if (d[2] == 1L) {
+        meanprob <- class.output
+    } else {
+        meanprob <- rowMeans(aperm(class.output, c(1L, 3L, 2L)), dims = 2L)
+    }
+    dim(meanprob) <- d[c(1L, 3L)]
+    meanprob
+}
+
 #' @keywords internal
 #' @noRd
 .getensemble.metric <-
@@ -422,21 +441,21 @@ function (ensemble.metric)
     }
     else if (ensemble.metric == "mean.prob") {
         rval = function(class.output, tstT) {
-            meanprob = apply(class.output, c(1, 3), mean)
+            meanprob = .ensemble.meanprob(class.output)
             indexmat = cbind(seq_len(nrow(meanprob)), tstT)
             return(mean(meanprob[indexmat]))
         }
     }
     else if (ensemble.metric == "mean.log") {
         rval = function(class.output, tstT) {
-            meanprob = apply(class.output, c(1, 3), mean)
+            meanprob = .ensemble.meanprob(class.output)
             indexmat = cbind(seq_len(nrow(meanprob)), tstT)
             return(mean(log(meanprob[indexmat] + 1e-04)))
         }
     }
     else if (ensemble.metric == "mean.mse") {
         rval = function(class.output, tstT) {
-            meanprob = apply(class.output, c(1, 3), mean)
+            meanprob = .ensemble.meanprob(class.output)
             indexmat = cbind(seq_len(nrow(meanprob)), tstT)
             meanprob[indexmat] = 1 - meanprob[indexmat]
             return(-mean(meanprob^2))
