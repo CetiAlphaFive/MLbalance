@@ -37,7 +37,7 @@ Supported classifiers (class.methods):
 
     <a class="navbar-brand me-2" href="../index.html">MLbalance</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.1.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -125,7 +125,7 @@ an optional <code>mirai</code> parallel backend.</p>
 
 
 <dt id="arg-leaveout">leaveout<a class="anchor" aria-label="anchor" href="#arg-leaveout"></a></dt>
-<dd><p>The number of observations from each treatment group to include in the test set. If 0, no data is left out and the in-sample test statistic is used. (See note below.) If an integer greater than or equal to 1, the number of observations from each treatment group to leave out. Values between 0 and 1 are converted to <code>ceiling(min(table(T))*leaveout)</code>.</p></dd>
+<dd><p>The number of observations from each treatment group to include in the test set. If 0, no data is left out and the in-sample test statistic is used. (See note below.) If an integer greater than or equal to 1, the number of observations from each treatment group to leave out. Values between 0 and 1 are converted to <code>ceiling(min(table(T))*leaveout)</code>. Must be smaller than the smallest treatment group.</p></dd>
 
 
 <dt id="arg-class-methods">class.methods<a class="anchor" aria-label="anchor" href="#arg-class-methods"></a></dt>
@@ -178,11 +178,16 @@ accuracy rate), and every other case uses the softer, recommended
 
 
 <dt id="arg-ranger-seed">ranger.seed<a class="anchor" aria-label="anchor" href="#arg-ranger-seed"></a></dt>
-<dd><p>Random seed for ranger (for reproducibility).</p></dd>
+<dd><p>Deprecated and ignored. Reproducibility is controlled by
+<code>R.seed</code>; to fix ranger's own seed, pass
+<code>classifier.args = list(seed = ...)</code>.</p></dd>
 
 
 <dt id="arg-parallel">parallel<a class="anchor" aria-label="anchor" href="#arg-parallel"></a></dt>
-<dd><p>Logical. If TRUE, uses mirai for parallel processing across permutations.</p></dd>
+<dd><p>Logical. If TRUE, uses mirai for parallel processing across permutations.
+Results are identical to <code>parallel = FALSE</code> for the same <code>R.seed</code>. Workers run
+in a private mirai compute profile, so daemons you have set up yourself are left untouched.
+Ignored (permutations run sequentially) when <code>paired = TRUE</code>.</p></dd>
 
 
 <dt id="arg-alpha">alpha<a class="anchor" aria-label="anchor" href="#arg-alpha"></a></dt>

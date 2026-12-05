@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">MLbalance</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.1.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -33,15 +33,44 @@
 
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="development version" id="mlbalance-development-version">MLbalance (development version)<a class="anchor" aria-label="anchor" href="#mlbalance-development-version"></a></h2>
-<p>Bug fixes. Results from calls that already ran correctly are unchanged for a given seed.</p>
+<div class="section level3">
+<h3 id="changes-to-balance-development-version">Changes to <code>balance()</code>
+<a class="anchor" aria-label="anchor" href="#changes-to-balance-development-version"></a></h3>
+<ul><li>New argument <code>pscore.bounds</code> (default <code>c(0.01, 0.99)</code>) bounds the propensity scores before they are used as weights, replacing the fixed <code>1e-6</code> bound, which allowed inverse propensity weights of up to a million. A warning reports how many scores were moved. Scores outside <code>overlap.threshold</code> are counted before bounding.</li>
+<li>With <code>blocks</code>, the propensity score is the treated share within each block plus a regression-forest estimate of covariate-driven deviations from it. This makes the IPW and AIPW estimates respect assignment probabilities that differ across blocks; previously IPW could be biased in such designs.</li>
+<li>
+<code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code> now compares the four estimators descriptively: the “Estimator comparison” section reports each difference relative to the two estimators’ combined standard error. It replaces the “Estimator divergence tests”, whose standard errors did not account for the estimated nuisance models and were too small. <code>ate_cov</code> is no longer returned.</li>
+<li>
+<code>fastcpt.args</code> can no longer set <code>Z</code>, <code>T</code>, <code>clusters</code> or <code>blocks</code> (use <code><a href="../reference/balance.html">balance()</a></code>’s own arguments), and an <code>alpha</code> passed there is now the one used for the pass/fail result.</li>
+<li>
+<code>overlap.threshold</code> is validated, and <code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code> reports the thresholds actually used.</li>
+<li>
+<code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code> and <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code> now handle a balance test run with several classifiers (<code>fastcpt.args = list(class.methods = c("ferns", "forest"))</code>).</li>
+<li>A single block and logical covariates are now accepted.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="changes-to-fastcpt-development-version">Changes to <code>fastcpt()</code>
+<a class="anchor" aria-label="anchor" href="#changes-to-fastcpt-development-version"></a></h3>
+<ul><li>
+<code>parallel = TRUE</code> now gives results identical to <code>parallel = FALSE</code> for the same <code>R.seed</code>. Parallel results will therefore differ from earlier versions. Workers run in a private <code>mirai</code> compute profile, so daemons set up by the user are left in place, and an error raised in a worker is reported, matching the serial behaviour.</li>
+<li>
+<code>ranger.seed</code> is deprecated: it never had an effect. Reproducibility is controlled by <code>R.seed</code>; ranger’s own seed can be set with <code>classifier.args = list(seed = ...)</code>.</li>
+<li>
+<code>leaveout</code> must now be smaller than the smallest treatment group.</li>
+<li>The default <code>"ferns"</code> classifier now works with <code>leaveout &gt; 0</code> when <code>Z</code> is a matrix, and logical covariates are accepted.</li>
+<li>
+<code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code> reports the metric that was used, and <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code> labels the ensemble statistic correctly when several classifiers are combined.</li>
+<li>Permutation seeds no longer overflow for seeds near the integer maximum.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="design-arguments-and-input-checks-development-version">Design arguments and input checks<a class="anchor" aria-label="anchor" href="#design-arguments-and-input-checks-development-version"></a></h3>
+<p>Results from calls that already ran correctly are unchanged for a given seed.</p>
 <ul><li>
 <code>clusters</code> and <code>blocks</code> can now be used together with any treatment coding. The within-block cluster permutation previously assumed treatment was coded <code>1, ..., K</code>: other codings (such as <code>0/1</code> or character labels) failed, and a factor with reordered levels could change the number of treated units per block.</li>
 <li>Cluster identifiers can now be character vectors or factors with unused levels, in both <code><a href="../reference/fastcpt.html">fastcpt()</a></code> and <code><a href="../reference/balance.html">balance()</a></code>.</li>
 <li>Unused factor levels in the treatment variable are now dropped by <code><a href="../reference/fastcpt.html">fastcpt()</a></code> and <code><a href="../reference/balance.html">balance()</a></code>. Previously an empty level was treated as an additional arm, which made the <code><a href="../reference/fastcpt.html">fastcpt()</a></code> test statistic uninformative and stopped <code><a href="../reference/balance.html">balance()</a></code> with an error.</li>
 <li>
 <code>fastcpt(class.methods = "lm")</code> no longer mistakes a covariate named <code>y</code> for the response.</li>
-<li>
-<code>fastcpt(parallel = TRUE)</code> now reports an error raised in a worker, matching the serial behaviour.</li>
 <li>Stricter input checks:
 <ul><li>
 <code>fastcpt(paired = TRUE)</code> cannot be combined with <code>clusters</code>, which the paired permutation does not use.</li>
@@ -49,6 +78,7 @@
 <li>In <code><a href="../reference/fastcpt.html">fastcpt()</a></code>, <code>T</code> must have one entry per row of <code>Z</code>.</li>
 </ul></li>
 </ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.2.1" id="mlbalance-021">MLbalance 0.2.1<a class="anchor" aria-label="anchor" href="#mlbalance-021"></a></h2>
 <ul><li>

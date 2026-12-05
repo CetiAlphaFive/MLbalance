@@ -22,7 +22,7 @@
 
     <a class="navbar-brand me-2" href="index.html">MLbalance</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.1.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -91,9 +91,9 @@
 <span><span class="co">#&gt; Treatment Effect Estimates</span></span>
 <span><span class="co">#&gt; ------------------------------------------------------------</span></span>
 <span><span class="co">#&gt;   DiM:                          -0.1265  (SE:  0.1599)</span></span>
-<span><span class="co">#&gt;   IPW:                           0.5007  (SE:  0.1496)</span></span>
+<span><span class="co">#&gt;   IPW:                           0.5007  (SE:  0.1497)</span></span>
 <span><span class="co">#&gt;   Outcome-adjusted:              0.3941  (SE:  0.0796)</span></span>
-<span><span class="co">#&gt;   AIPW:                          0.8071  (SE:  0.0661)</span></span>
+<span><span class="co">#&gt;   AIPW:                          0.8070  (SE:  0.0661)</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt;   OVERLAP WARNING: 16 observations have extreme propensity scores.</span></span>
 <span><span class="co">#&gt; </span></span>
@@ -101,31 +101,7 @@
 <p>One can quickly evaluate the output of the tests using the built in plot and summary functions.</p>
 <p>To plot, simply execute:</p>
 <div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">b</span> <span class="op">|&gt;</span> <span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="op">)</span></span>
-<span><span class="co">#&gt; Warning in density(x, n = 2, range_only = TRUE, trim = trim, adjust = adjust, :</span></span>
-<span><span class="co">#&gt; partial argument match of 'n' to 'na.rm'</span></span>
-<span><span class="co">#&gt; Warning in match.call(definition, call, expand.dots, envir): partial argument</span></span>
-<span><span class="co">#&gt; match of 'n' to 'na.rm'</span></span>
-<span><span class="co">#&gt; Warning in density(x, n = 2, range_only = TRUE, trim = trim, adjust = adjust, :</span></span>
-<span><span class="co">#&gt; partial argument match of 'n' to 'na.rm'</span></span>
-<span><span class="co">#&gt; Warning in match.call(definition, call, expand.dots, envir): partial argument</span></span>
-<span><span class="co">#&gt; match of 'n' to 'na.rm'</span></span>
-<span><span class="co">#&gt; Warning in density(x, n = n, adjust = adjust, trim = trim, breaks = breaks, :</span></span>
-<span><span class="co">#&gt; partial argument match of 'n' to 'na.rm'</span></span>
-<span><span class="co">#&gt; Warning in match.call(definition, call, expand.dots, envir): partial argument</span></span>
-<span><span class="co">#&gt; match of 'n' to 'na.rm'</span></span>
-<span><span class="co">#&gt; Warning in density(x, n = n, adjust = adjust, trim = trim, breaks = breaks, :</span></span>
-<span><span class="co">#&gt; partial argument match of 'n' to 'na.rm'</span></span>
-<span><span class="co">#&gt; Warning in match.call(definition, call, expand.dots, envir): partial argument</span></span>
-<span><span class="co">#&gt; match of 'n' to 'na.rm'</span></span>
-<span><span class="co">#&gt; Warning in density(x, n = 2, range_only = TRUE, trim = trim, adjust = adjust, :</span></span>
-<span><span class="co">#&gt; partial argument match of 'n' to 'na.rm'</span></span>
-<span><span class="co">#&gt; Warning in match.call(definition, call, expand.dots, envir): partial argument</span></span>
-<span><span class="co">#&gt; match of 'n' to 'na.rm'</span></span>
-<span><span class="co">#&gt; Warning in density(x, n = n, adjust = adjust, trim = trim, breaks = breaks, :</span></span>
-<span><span class="co">#&gt; partial argument match of 'n' to 'na.rm'</span></span>
-<span><span class="co">#&gt; Warning in match.call(definition, call, expand.dots, envir): partial argument</span></span>
-<span><span class="co">#&gt; match of 'n' to 'na.rm'</span></span></code></pre></div>
+<code class="sourceCode R"><span><span class="va">b</span> <span class="op">|&gt;</span> <span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div>
 <p><img src="reference/figures/README-plot-1.png" alt="" width="100%"></p>
 <p>To summarize, simply execute:</p>
 <div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
@@ -145,22 +121,22 @@
 <span><span class="co">#&gt; ------------------------------------------------------------------------</span></span>
 <span><span class="co">#&gt;    Classifier:          ferns</span></span>
 <span><span class="co">#&gt;    Permutations:        1000</span></span>
-<span><span class="co">#&gt;    Test statistic:      0.6461</span></span>
-<span><span class="co">#&gt;    Null mean (SD):      0.4994 (0.0190)</span></span>
+<span><span class="co">#&gt;    Test statistic:      0.6470</span></span>
+<span><span class="co">#&gt;    Null mean (SD):      0.4995 (0.0200)</span></span>
 <span><span class="co">#&gt;    P-value:             0.0010</span></span>
 <span><span class="co">#&gt;    Alpha:               0.05</span></span>
 <span><span class="co">#&gt;    Result:              FAIL</span></span>
 <span><span class="co">#&gt; </span></span>
-<span><span class="co">#&gt;    Propensity scores (boosted regression forest):</span></span>
+<span><span class="co">#&gt;    Propensity scores:</span></span>
 <span><span class="co">#&gt;                            Real        Null</span></span>
 <span><span class="co">#&gt;    ----------------------------------------</span></span>
 <span><span class="co">#&gt;    Mean:                 0.4947      0.4966</span></span>
 <span><span class="co">#&gt;    SD:                   0.2207      0.0204</span></span>
 <span><span class="co">#&gt;    Min:                  0.1824      0.4302</span></span>
-<span><span class="co">#&gt;    Max:                  1.0000      0.5671</span></span>
+<span><span class="co">#&gt;    Max:                  0.9900      0.5671</span></span>
 <span><span class="co">#&gt;    ----------------------------------------</span></span>
 <span><span class="co">#&gt;    Diff. in means:      -0.0019</span></span>
-<span><span class="co">#&gt;    Ratio of SDs:        10.8174</span></span>
+<span><span class="co">#&gt;    Ratio of SDs:        10.8160</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; 3. INTERPRETATION</span></span>
 <span><span class="co">#&gt; ------------------------------------------------------------------------</span></span>
@@ -178,48 +154,38 @@
 <span><span class="co">#&gt;    Estimator                    Estimate        SE                95% CI</span></span>
 <span><span class="co">#&gt;    ---------------------------------------------------------------------</span></span>
 <span><span class="co">#&gt;    DiM                           -0.1265    0.1599  [ -0.4400,   0.1869]</span></span>
-<span><span class="co">#&gt;    IPW                            0.5007    0.1496  [  0.2075,   0.7939]</span></span>
+<span><span class="co">#&gt;    IPW                            0.5007    0.1497  [  0.2074,   0.7940]</span></span>
 <span><span class="co">#&gt;    Outcome-adjusted               0.3941    0.0796  [  0.2380,   0.5501]</span></span>
-<span><span class="co">#&gt;    AIPW                           0.8071    0.0661  [  0.6775,   0.9366]</span></span>
+<span><span class="co">#&gt;    AIPW                           0.8070    0.0661  [  0.6774,   0.9365]</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt;    OVERLAP WARNING: 16 observations have extreme propensity scores</span></span>
 <span><span class="co">#&gt;    (&lt; 0.05 or &gt; 0.95). Overlap-weighted estimates down-weight these:</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt;    Estimator                    Estimate        SE                95% CI</span></span>
 <span><span class="co">#&gt;    ---------------------------------------------------------------------</span></span>
-<span><span class="co">#&gt;    IPW (OW)                       0.6669    0.1757  [  0.3225,   1.0113]</span></span>
+<span><span class="co">#&gt;    IPW (OW)                       0.6664    0.1757  [  0.3220,   1.0108]</span></span>
 <span><span class="co">#&gt;    Outcome-adj. (OW)              0.3931    0.0797  [  0.2368,   0.5493]</span></span>
-<span><span class="co">#&gt;    AIPW (OW)                      0.8825    0.0771  [  0.7313,   1.0337]</span></span>
+<span><span class="co">#&gt;    AIPW (OW)                      0.8824    0.0771  [  0.7312,   1.0336]</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; </span></span>
-<span><span class="co">#&gt; 5. ESTIMATOR DIVERGENCE TESTS</span></span>
+<span><span class="co">#&gt; 5. ESTIMATOR COMPARISON</span></span>
 <span><span class="co">#&gt; ------------------------------------------------------------------------</span></span>
-<span><span class="co">#&gt;    Comparison                    Difference   SE(diff)   z-stat   p-value</span></span>
-<span><span class="co">#&gt;    ----------------------------------------------------------------------</span></span>
-<span><span class="co">#&gt;    DiM vs IPW                       -0.6272     0.0691   -9.077    0.0000 *</span></span>
-<span><span class="co">#&gt;    DiM vs Outcome-adj.              -0.5206     0.1241   -4.195    0.0000 *</span></span>
-<span><span class="co">#&gt;    DiM vs AIPW                      -0.9336     0.1314   -7.107    0.0000 *</span></span>
-<span><span class="co">#&gt;    IPW vs AIPW                      -0.3064     0.1198   -2.558    0.0105 *</span></span>
-<span><span class="co">#&gt;    * p &lt; 0.05</span></span>
+<span><span class="co">#&gt;    Descriptive only, not formal tests. Diff/SE divides each difference</span></span>
+<span><span class="co">#&gt;    by the two estimators' combined standard error, sqrt(SE1^2 + SE2^2).</span></span>
+<span><span class="co">#&gt;    The estimators are positively correlated, so this is conservative.</span></span>
 <span><span class="co">#&gt; </span></span>
-<span><span class="co">#&gt;    Significant divergences:</span></span>
+<span><span class="co">#&gt;    Comparison                    Difference    Diff/SE</span></span>
+<span><span class="co">#&gt;    -----------------------------------------------------</span></span>
+<span><span class="co">#&gt;    DiM vs IPW                       -0.6273      -2.86 *</span></span>
+<span><span class="co">#&gt;    DiM vs Outcome-adj.              -0.5206      -2.91 *</span></span>
+<span><span class="co">#&gt;    DiM vs AIPW                      -0.9335      -5.39 *</span></span>
+<span><span class="co">#&gt;    IPW vs AIPW                      -0.3063      -1.87</span></span>
 <span><span class="co">#&gt; </span></span>
-<span><span class="co">#&gt;    DiM vs IPW: The IPW estimate differs from the unadjusted DiM</span></span>
-<span><span class="co">#&gt;    by 0.6272 units (z = -9.077, p = 0.0000), indicating that propensity</span></span>
-<span><span class="co">#&gt;    reweighting accounts for this difference.</span></span>
-<span><span class="co">#&gt; </span></span>
-<span><span class="co">#&gt;    DiM vs Outcome-adjusted: The outcome-adjusted estimate differs from</span></span>
-<span><span class="co">#&gt;    the unadjusted DiM by 0.5206 units (z = -4.195, p = 0.0000), indicating</span></span>
-<span><span class="co">#&gt;    that outcome regression adjustment accounts for this difference.</span></span>
-<span><span class="co">#&gt; </span></span>
-<span><span class="co">#&gt;    DiM vs AIPW: The AIPW estimate differs from the unadjusted DiM</span></span>
-<span><span class="co">#&gt;    by 0.9336 units (z = -7.107, p = 0.0000), reflecting the combined</span></span>
-<span><span class="co">#&gt;    effect of propensity and outcome adjustment.</span></span>
-<span><span class="co">#&gt; </span></span>
-<span><span class="co">#&gt;    IPW vs AIPW: Adding outcome regression to propensity reweighting</span></span>
-<span><span class="co">#&gt;    changes the estimate by 0.3064 units (z = -2.558, p = 0.0105),</span></span>
-<span><span class="co">#&gt;    indicating that outcome modeling captures additional</span></span>
-<span><span class="co">#&gt;    covariate-outcome associations beyond reweighting.</span></span>
+<span><span class="co">#&gt;    * More than 2 combined standard errors apart:</span></span>
+<span><span class="co">#&gt;      DiM vs IPW; DiM vs Outcome-adj.; DiM vs AIPW.</span></span>
+<span><span class="co">#&gt;    The estimators disagree by more than their sampling noise would</span></span>
+<span><span class="co">#&gt;    suggest. Inspect covariate balance and the propensity scores before</span></span>
+<span><span class="co">#&gt;    relying on any single estimator.</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; 6. ESTIMATOR GUIDE</span></span>
 <span><span class="co">#&gt; ------------------------------------------------------------------------</span></span>
@@ -232,20 +198,22 @@
 <span><span class="co">#&gt;    Divergence reveals which adjustment component (propensity vs.</span></span>
 <span><span class="co">#&gt;    outcome) most affects the estimate and warrants investigation.</span></span>
 <span><span class="co">#&gt; </span></span>
-<span><span class="co">#&gt;    Nuisance models are fit using honest, tuned boosted regression</span></span>
-<span><span class="co">#&gt;    forests (grf::boosted_regression_forest; honesty = TRUE,</span></span>
-<span><span class="co">#&gt;    tune.parameters = "all"); all predictions are out-of-bag.</span></span>
+<span><span class="co">#&gt;    Propensity scores are out-of-bag predictions from an honest, tuned</span></span>
+<span><span class="co">#&gt;    boosted regression forest (grf::boosted_regression_forest).</span></span>
+<span><span class="co">#&gt;    They are bounded to [0.01, 0.99] before weighting.</span></span>
+<span><span class="co">#&gt;    The outcome model is also an honest, tuned boosted regression</span></span>
+<span><span class="co">#&gt;    forest; its predictions are out-of-bag.</span></span>
 <span><span class="co">#&gt;    Treatment effects are estimated via grf::causal_forest</span></span>
-<span><span class="co">#&gt;    and grf::average_treatment_effect (target = "all").</span></span>
-<span><span class="co">#&gt;    Standard errors use the infinitesimal jackknife (IJ) influence</span></span>
-<span><span class="co">#&gt;    function. DiM SEs use Neyman's separate-variance (Welch) formula.</span></span>
+<span><span class="co">#&gt;    and grf::average_treatment_effect (target = "all"), whose standard</span></span>
+<span><span class="co">#&gt;    errors come from the variance of the doubly robust scores.</span></span>
+<span><span class="co">#&gt;    DiM SEs use Neyman's separate-variance (Welch) formula.</span></span>
 <span><span class="co">#&gt;    All confidence intervals use a normal approximation.</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt;    DiM (difference-in-means)</span></span>
 <span><span class="co">#&gt;      E[Y|W=1] - E[Y|W=0]. No covariate adjustment.</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt;    IPW (inverse propensity weighted)</span></span>
-<span><span class="co">#&gt;      W.hat = boosted-RF propensity; Y.hat = mean(Y) (constant).</span></span>
+<span><span class="co">#&gt;      W.hat = estimated propensity; Y.hat = mean(Y) (constant).</span></span>
 <span><span class="co">#&gt;      Isolates the effect of propensity score reweighting.</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt;    Outcome-adjusted (regression adjustment)</span></span>

@@ -77,7 +77,8 @@ print(x, ...)
   is used. (See note below.) If an integer greater than or equal to 1,
   the number of observations from each treatment group to leave out.
   Values between 0 and 1 are converted to
-  `ceiling(min(table(T))*leaveout)`.
+  `ceiling(min(table(T))*leaveout)`. Must be smaller than the smallest
+  treatment group.
 
 - class.methods:
 
@@ -164,12 +165,16 @@ print(x, ...)
 
 - ranger.seed:
 
-  Random seed for ranger (for reproducibility).
+  Deprecated and ignored. Reproducibility is controlled by `R.seed`; to
+  fix ranger's own seed, pass `classifier.args = list(seed = ...)`.
 
 - parallel:
 
   Logical. If TRUE, uses mirai for parallel processing across
-  permutations.
+  permutations. Results are identical to `parallel = FALSE` for the same
+  `R.seed`. Workers run in a private mirai compute profile, so daemons
+  you have set up yourself are left untouched. Ignored (permutations run
+  sequentially) when `paired = TRUE`.
 
 - alpha:
 

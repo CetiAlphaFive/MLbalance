@@ -28,6 +28,7 @@ balance(
   blocks = NULL,
   num.trees = 2000,
   overlap.threshold = c(0.05, 0.95),
+  pscore.bounds = c(0.01, 0.99),
   fastcpt.args = list()
 )
 
@@ -96,7 +97,10 @@ plot(x, which = "all", combined = TRUE, breaks = 25, ...)
 
   Optional vector of block identifiers (same length as `W`). When
   provided, permutations in the balance test are restricted to within
-  each block.
+  each block, the difference-in-means is the blocked estimator, and
+  propensity scores start from the treated share of units within each
+  block (see Details). If `clusters` is also given, each cluster must
+  lie within a single block.
 
 - num.trees:
 
@@ -111,6 +115,14 @@ plot(x, which = "all", combined = TRUE, breaks = 25, ...)
   When any propensity scores fall outside these bounds, overlap-weighted
   estimates are automatically computed.
 
+- pscore.bounds:
+
+  Numeric vector of length 2, strictly inside (0, 1), giving the lower
+  and upper bounds applied to the estimated propensity scores before
+  they are used as weights. Default is `c(0.01, 0.99)`, which caps
+  inverse propensity weights at 100. A warning is issued when any score
+  is moved.
+
 - fastcpt.args:
 
   A named list of additional arguments to pass to
@@ -122,7 +134,10 @@ plot(x, which = "all", combined = TRUE, breaks = 25, ...)
   ranger, `list(classifier.args = list(ferns = 1000))` for rFerns, or
   `list(classifier.args = list(nfolds = 10))` for cv.glmnet. You can
   also use this to run an ensemble of classifiers:
-  `fastcpt.args = list(class.methods = c("ferns", "forest"))`.
+  `fastcpt.args = list(class.methods = c("ferns", "forest"))`. `Z`, `T`,
+  `clusters` and `blocks` cannot be set here (use `W`, `X`, `clusters`
+  and `blocks`). An `alpha` given here takes precedence over the `alpha`
+  argument.
 
 - x:
 
@@ -160,8 +175,10 @@ A list of class "balance" containing:
 
 - balance_test:
 
-  Results from fastcpt including p-value and propensity scores. For
-  multi-arm, a named list with one entry per treatment arm.
+  The
+  [`fastcpt`](https://cetialphafive.github.io/MLbalance/reference/fastcpt.md)
+  result (p-value, test statistic, null distribution). For multi-arm
+  treatments this is a single joint K-class test.
 
 - dim:
 
@@ -170,9 +187,8 @@ A list of class "balance" containing:
 
 - ipw:
 
-  IPW estimate using propensity scores from the boosted regression
-  forest, with SE and CI (only if `Y` is provided). For multi-arm, a
-  named list.
+  IPW estimate using the estimated propensity scores, with SE and CI
+  (only if `Y` is provided). For multi-arm, a named list.
 
 - aipw:
 
@@ -187,8 +203,8 @@ A list of class "balance" containing:
 
 - passed:
 
-  Logical indicating whether the balance test passed. For multi-arm, a
-  named logical vector.
+  Logical indicating whether the balance test passed (for multi-arm, the
+  joint test).
 
 - alpha:
 
@@ -219,7 +235,8 @@ A list of class "balance" containing:
 
 - overlap_flag:
 
-  Logical indicating whether overlap issues were detected.
+  Logical indicating whether overlap issues were detected (scores
+  outside `overlap.threshold`, counted before bounding).
 
 - overlap:
 
@@ -231,11 +248,18 @@ A list of class "balance" containing:
 
 - pscores_real:
 
-  Propensity scores from the real treatment assignment.
+  Propensity scores from the real treatment assignment, bounded to
+  `pscore.bounds`. For multi-arm, a named list.
 
 - pscores_null:
 
-  Propensity scores from a permuted treatment assignment.
+  Propensity scores from a permuted treatment assignment. For multi-arm,
+  a named list.
+
+- pscores_arm:
+
+  Arm membership (0 = control, 1 = treated) aligned with `pscores_real`.
+  For multi-arm, a named list.
 
 - n:
 
@@ -251,7 +275,8 @@ A list of class "balance" containing:
 
 - n_per_arm:
 
-  Named vector of sample sizes per arm (multi-arm case).
+  Named list with the control and treated sample sizes of each pairwise
+  comparison (multi-arm case).
 
 - clusters:
 
@@ -261,9 +286,33 @@ A list of class "balance" containing:
 
   Block identifiers (if provided).
 
-- ate_cov:
+- overlap.threshold:
 
-  Covariance matrix of ATE estimates (used in divergence tests).
+  The overlap thresholds used.
+
+- pscore.bounds:
+
+  The propensity score bounds used.
+
+## Details
+
+Propensity scores are out-of-bag predictions from an honest, tuned
+[`grf::boosted_regression_forest`](https://rdrr.io/pkg/grf/man/boosted_regression_forest.html).
+When `blocks` is supplied, assignment probabilities differ across blocks
+by design, so the propensity score is instead the treated share of units
+within the block plus an honest
+[`grf::regression_forest`](https://rdrr.io/pkg/grf/man/regression_forest.html)
+estimate of covariate-driven deviations from that share. Neither model
+is constrained to `[0, 1]`, so scores are bounded to `pscore.bounds`
+before they enter the IPW and AIPW estimators. The outcome model is also
+a tuned
+[`grf::boosted_regression_forest`](https://rdrr.io/pkg/grf/man/boosted_regression_forest.html).
+
+[`summary()`](https://rdrr.io/r/base/summary.html) compares the four
+estimators descriptively, reporting each difference divided by the two
+estimators' combined standard error (`sqrt(SE1^2 + SE2^2)`). The
+estimators are positively correlated, so this ratio is conservative.
+These are not formal tests.
 
 ## Examples
 
@@ -316,7 +365,7 @@ summary(result)
 #>    Alpha:               0.05
 #>    Result:              PASS
 #> 
-#>    Propensity scores (boosted regression forest):
+#>    Propensity scores:
 #>                            Real        Null
 #>    ----------------------------------------
 #>    Mean:                 0.5286      0.5292
@@ -347,17 +396,20 @@ summary(result)
 #>    Outcome-adjusted               0.6058    0.0879  [  0.4336,   0.7780]
 #>    AIPW                           0.6102    0.0887  [  0.4363,   0.7841]
 #> 
-#> 5. ESTIMATOR DIVERGENCE TESTS
+#> 5. ESTIMATOR COMPARISON
 #> ------------------------------------------------------------------------
-#>    Comparison                    Difference   SE(diff)   z-stat   p-value
-#>    ----------------------------------------------------------------------
-#>    DiM vs IPW                       -0.0087     0.0051   -1.707    0.0879  
-#>    DiM vs Outcome-adj.              -0.0233     0.0197   -1.178    0.2386  
-#>    DiM vs AIPW                      -0.0276     0.0209   -1.324    0.1855  
-#>    IPW vs AIPW                      -0.0189     0.0200   -0.946    0.3443  
+#>    Descriptive only, not formal tests. Diff/SE divides each difference
+#>    by the two estimators' combined standard error, sqrt(SE1^2 + SE2^2).
+#>    The estimators are positively correlated, so this is conservative.
 #> 
-#>    All four estimators agree closely, indicating the ATE estimate is
-#>    robust to the choice of nuisance model specification.
+#>    Comparison                    Difference    Diff/SE
+#>    -----------------------------------------------------
+#>    DiM vs IPW                       -0.0087      -0.07
+#>    DiM vs Outcome-adj.              -0.0233      -0.18
+#>    DiM vs AIPW                      -0.0276      -0.22
+#>    IPW vs AIPW                      -0.0189      -0.15
+#> 
+#>    No two estimates are more than 2 combined standard errors apart.
 #> 
 #> 6. ESTIMATOR GUIDE
 #> ------------------------------------------------------------------------
@@ -370,20 +422,22 @@ summary(result)
 #>    Divergence reveals which adjustment component (propensity vs.
 #>    outcome) most affects the estimate and warrants investigation.
 #> 
-#>    Nuisance models are fit using honest, tuned boosted regression
-#>    forests (grf::boosted_regression_forest; honesty = TRUE,
-#>    tune.parameters = "all"); all predictions are out-of-bag.
+#>    Propensity scores are out-of-bag predictions from an honest, tuned
+#>    boosted regression forest (grf::boosted_regression_forest).
+#>    They are bounded to [0.01, 0.99] before weighting.
+#>    The outcome model is also an honest, tuned boosted regression
+#>    forest; its predictions are out-of-bag.
 #>    Treatment effects are estimated via grf::causal_forest
-#>    and grf::average_treatment_effect (target = "all").
-#>    Standard errors use the infinitesimal jackknife (IJ) influence
-#>    function. DiM SEs use Neyman's separate-variance (Welch) formula.
+#>    and grf::average_treatment_effect (target = "all"), whose standard
+#>    errors come from the variance of the doubly robust scores.
+#>    DiM SEs use Neyman's separate-variance (Welch) formula.
 #>    All confidence intervals use a normal approximation.
 #> 
 #>    DiM (difference-in-means)
 #>      E[Y|W=1] - E[Y|W=0]. No covariate adjustment.
 #> 
 #>    IPW (inverse propensity weighted)
-#>      W.hat = boosted-RF propensity; Y.hat = mean(Y) (constant).
+#>      W.hat = estimated propensity; Y.hat = mean(Y) (constant).
 #>      Isolates the effect of propensity score reweighting.
 #> 
 #>    Outcome-adjusted (regression adjustment)

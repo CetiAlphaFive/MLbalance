@@ -2,8 +2,61 @@
 
 ## MLbalance (development version)
 
-Bug fixes. Results from calls that already ran correctly are unchanged
-for a given seed.
+### Changes to `balance()`
+
+- New argument `pscore.bounds` (default `c(0.01, 0.99)`) bounds the
+  propensity scores before they are used as weights, replacing the fixed
+  `1e-6` bound, which allowed inverse propensity weights of up to a
+  million. A warning reports how many scores were moved. Scores outside
+  `overlap.threshold` are counted before bounding.
+- With `blocks`, the propensity score is the treated share within each
+  block plus a regression-forest estimate of covariate-driven deviations
+  from it. This makes the IPW and AIPW estimates respect assignment
+  probabilities that differ across blocks; previously IPW could be
+  biased in such designs.
+- [`summary()`](https://rdrr.io/r/base/summary.html) now compares the
+  four estimators descriptively: the “Estimator comparison” section
+  reports each difference relative to the two estimators’ combined
+  standard error. It replaces the “Estimator divergence tests”, whose
+  standard errors did not account for the estimated nuisance models and
+  were too small. `ate_cov` is no longer returned.
+- `fastcpt.args` can no longer set `Z`, `T`, `clusters` or `blocks` (use
+  [`balance()`](https://cetialphafive.github.io/MLbalance/reference/balance.md)’s
+  own arguments), and an `alpha` passed there is now the one used for
+  the pass/fail result.
+- `overlap.threshold` is validated, and
+  [`summary()`](https://rdrr.io/r/base/summary.html) reports the
+  thresholds actually used.
+- [`summary()`](https://rdrr.io/r/base/summary.html) and
+  [`plot()`](https://rdrr.io/r/graphics/plot.default.html) now handle a
+  balance test run with several classifiers
+  (`fastcpt.args = list(class.methods = c("ferns", "forest"))`).
+- A single block and logical covariates are now accepted.
+
+### Changes to `fastcpt()`
+
+- `parallel = TRUE` now gives results identical to `parallel = FALSE`
+  for the same `R.seed`. Parallel results will therefore differ from
+  earlier versions. Workers run in a private `mirai` compute profile, so
+  daemons set up by the user are left in place, and an error raised in a
+  worker is reported, matching the serial behaviour.
+- `ranger.seed` is deprecated: it never had an effect. Reproducibility
+  is controlled by `R.seed`; ranger’s own seed can be set with
+  `classifier.args = list(seed = ...)`.
+- `leaveout` must now be smaller than the smallest treatment group.
+- The default `"ferns"` classifier now works with `leaveout > 0` when
+  `Z` is a matrix, and logical covariates are accepted.
+- [`summary()`](https://rdrr.io/r/base/summary.html) reports the metric
+  that was used, and
+  [`plot()`](https://rdrr.io/r/graphics/plot.default.html) labels the
+  ensemble statistic correctly when several classifiers are combined.
+- Permutation seeds no longer overflow for seeds near the integer
+  maximum.
+
+### Design arguments and input checks
+
+Results from calls that already ran correctly are unchanged for a given
+seed.
 
 - `clusters` and `blocks` can now be used together with any treatment
   coding. The within-block cluster permutation previously assumed
@@ -27,8 +80,6 @@ for a given seed.
   with an error.
 - `fastcpt(class.methods = "lm")` no longer mistakes a covariate named
   `y` for the response.
-- `fastcpt(parallel = TRUE)` now reports an error raised in a worker,
-  matching the serial behaviour.
 - Stricter input checks:
   - `fastcpt(paired = TRUE)` cannot be combined with `clusters`, which
     the paired permutation does not use.

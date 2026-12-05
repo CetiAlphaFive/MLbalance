@@ -19,7 +19,7 @@ Diagnostic plots for a fitted balance object."><meta property="og:image" content
 
     <a class="navbar-brand me-2" href="../index.html">MLbalance</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.1.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -69,6 +69,7 @@ are made between each treatment arm and the control group.</p>
 <span>  blocks <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  num.trees <span class="op">=</span> <span class="fl">2000</span>,</span>
 <span>  overlap.threshold <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.05</span>, <span class="fl">0.95</span><span class="op">)</span>,</span>
+<span>  pscore.bounds <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.01</span>, <span class="fl">0.99</span><span class="op">)</span>,</span>
 <span>  fastcpt.args <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="op">)</span></span>
 <span></span>
@@ -132,7 +133,10 @@ within each cluster.</p></dd>
 
 <dt id="arg-blocks">blocks<a class="anchor" aria-label="anchor" href="#arg-blocks"></a></dt>
 <dd><p>Optional vector of block identifiers (same length as <code>W</code>). When provided,
-permutations in the balance test are restricted to within each block.</p></dd>
+permutations in the balance test are restricted to within each block, the
+difference-in-means is the blocked estimator, and propensity scores start from the
+treated share of units within each block (see Details). If <code>clusters</code> is also
+given, each cluster must lie within a single block.</p></dd>
 
 
 <dt id="arg-num-trees">num.trees<a class="anchor" aria-label="anchor" href="#arg-num-trees"></a></dt>
@@ -147,6 +151,13 @@ When any propensity scores fall outside these bounds, overlap-weighted estimates
 are automatically computed.</p></dd>
 
 
+<dt id="arg-pscore-bounds">pscore.bounds<a class="anchor" aria-label="anchor" href="#arg-pscore-bounds"></a></dt>
+<dd><p>Numeric vector of length 2, strictly inside (0, 1), giving the
+lower and upper bounds applied to the estimated propensity scores before they are
+used as weights. Default is <code>c(0.01, 0.99)</code>, which caps inverse propensity
+weights at 100. A warning is issued when any score is moved.</p></dd>
+
+
 <dt id="arg-fastcpt-args">fastcpt.args<a class="anchor" aria-label="anchor" href="#arg-fastcpt-args"></a></dt>
 <dd><p>A named list of additional arguments to pass to <code><a href="fastcpt.html">fastcpt</a></code>.
 For example, <code>fastcpt.args = list(parallel = TRUE, leaveout = 0.2)</code>.
@@ -155,7 +166,10 @@ You can also pass classifier-specific hyperparameters through this list, e.g.,
 <code>list(classifier.args = list(ferns = 1000))</code> for rFerns, or
 <code>list(classifier.args = list(nfolds = 10))</code> for cv.glmnet.
 You can also use this to run an ensemble of classifiers:
-<code>fastcpt.args = list(class.methods = c("ferns", "forest"))</code>.</p></dd>
+<code>fastcpt.args = list(class.methods = c("ferns", "forest"))</code>.
+<code>Z</code>, <code>T</code>, <code>clusters</code> and <code>blocks</code> cannot be set here (use
+<code>W</code>, <code>X</code>, <code>clusters</code> and <code>blocks</code>). An <code>alpha</code> given
+here takes precedence over the <code>alpha</code> argument.</p></dd>
 
 
 <dt id="arg-x">x<a class="anchor" aria-label="anchor" href="#arg-x"></a></dt>
@@ -191,13 +205,13 @@ supplied). "all" resolves to all available panels.</p></dd>
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>A list of class "balance" containing:</p>
 <dl><dt>balance_test</dt>
-<dd><p>Results from fastcpt including p-value and propensity scores. For multi-arm, a named list with one entry per treatment arm.</p></dd>
+<dd><p>The <code><a href="fastcpt.html">fastcpt</a></code> result (p-value, test statistic, null distribution). For multi-arm treatments this is a single joint K-class test.</p></dd>
 
 <dt>dim</dt>
 <dd><p>Difference-in-means estimate with standard error and confidence interval (only if <code>Y</code> is provided). For multi-arm, a named list.</p></dd>
 
 <dt>ipw</dt>
-<dd><p>IPW estimate using propensity scores from the boosted regression forest, with SE and CI (only if <code>Y</code> is provided). For multi-arm, a named list.</p></dd>
+<dd><p>IPW estimate using the estimated propensity scores, with SE and CI (only if <code>Y</code> is provided). For multi-arm, a named list.</p></dd>
 
 <dt>aipw</dt>
 <dd><p>AIPW (doubly robust) estimate from causal forest (with propensity weighting) with standard error and CI (only if <code>Y</code> is provided). For multi-arm, a named list.</p></dd>
@@ -206,7 +220,7 @@ supplied). "all" resolves to all available panels.</p></dd>
 <dd><p>Outcome-adjusted estimate from causal forest (no propensity weighting) with SE and CI (only if <code>Y</code> is provided). For multi-arm, a named list.</p></dd>
 
 <dt>passed</dt>
-<dd><p>Logical indicating whether the balance test passed. For multi-arm, a named logical vector.</p></dd>
+<dd><p>Logical indicating whether the balance test passed (for multi-arm, the joint test).</p></dd>
 
 <dt>alpha</dt>
 <dd><p>The significance level used.</p></dd>
@@ -227,7 +241,7 @@ supplied). "all" resolves to all available panels.</p></dd>
 <dd><p>Logical indicating whether this is a multi-arm analysis.</p></dd>
 
 <dt>overlap_flag</dt>
-<dd><p>Logical indicating whether overlap issues were detected.</p></dd>
+<dd><p>Logical indicating whether overlap issues were detected (scores outside <code>overlap.threshold</code>, counted before bounding).</p></dd>
 
 <dt>overlap</dt>
 <dd><p>Overlap-weighted estimates (if <code>overlap_flag</code> is <code>TRUE</code>).</p></dd>
@@ -236,10 +250,13 @@ supplied). "all" resolves to all available panels.</p></dd>
 <dd><p>Number of observations with extreme propensity scores.</p></dd>
 
 <dt>pscores_real</dt>
-<dd><p>Propensity scores from the real treatment assignment.</p></dd>
+<dd><p>Propensity scores from the real treatment assignment, bounded to <code>pscore.bounds</code>. For multi-arm, a named list.</p></dd>
 
 <dt>pscores_null</dt>
-<dd><p>Propensity scores from a permuted treatment assignment.</p></dd>
+<dd><p>Propensity scores from a permuted treatment assignment. For multi-arm, a named list.</p></dd>
+
+<dt>pscores_arm</dt>
+<dd><p>Arm membership (0 = control, 1 = treated) aligned with <code>pscores_real</code>. For multi-arm, a named list.</p></dd>
 
 <dt>n</dt>
 <dd><p>Number of observations.</p></dd>
@@ -251,7 +268,7 @@ supplied). "all" resolves to all available panels.</p></dd>
 <dd><p>Number of control units (binary case).</p></dd>
 
 <dt>n_per_arm</dt>
-<dd><p>Named vector of sample sizes per arm (multi-arm case).</p></dd>
+<dd><p>Named list with the control and treated sample sizes of each pairwise comparison (multi-arm case).</p></dd>
 
 <dt>clusters</dt>
 <dd><p>Cluster identifiers (if provided).</p></dd>
@@ -259,10 +276,28 @@ supplied). "all" resolves to all available panels.</p></dd>
 <dt>blocks</dt>
 <dd><p>Block identifiers (if provided).</p></dd>
 
-<dt>ate_cov</dt>
-<dd><p>Covariance matrix of ATE estimates (used in divergence tests).</p></dd>
+<dt>overlap.threshold</dt>
+<dd><p>The overlap thresholds used.</p></dd>
+
+<dt>pscore.bounds</dt>
+<dd><p>The propensity score bounds used.</p></dd>
 
 </dl></div>
+    <div class="section level2">
+    <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
+    <p>Propensity scores are out-of-bag predictions from an honest, tuned
+<code><a href="https://rdrr.io/pkg/grf/man/boosted_regression_forest.html" class="external-link">grf::boosted_regression_forest</a></code>. When <code>blocks</code> is supplied, assignment
+probabilities differ across blocks by design, so the propensity score is instead
+the treated share of units within the block plus an honest
+<code><a href="https://rdrr.io/pkg/grf/man/regression_forest.html" class="external-link">grf::regression_forest</a></code> estimate of covariate-driven deviations from that
+share. Neither model is constrained to <code>[0, 1]</code>, so scores are bounded to
+<code>pscore.bounds</code> before they enter the IPW and AIPW estimators. The outcome
+model is also a tuned <code><a href="https://rdrr.io/pkg/grf/man/boosted_regression_forest.html" class="external-link">grf::boosted_regression_forest</a></code>.</p>
+<p><code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code> compares the four estimators descriptively, reporting each
+difference divided by the two estimators' combined standard error
+(<code>sqrt(SE1^2 + SE2^2)</code>). The estimators are positively correlated, so
+this ratio is conservative. These are not formal tests.</p>
+    </div>
 
     <div class="section level2">
     <h2 id="ref-examples">Examples<a class="anchor" aria-label="anchor" href="#ref-examples"></a></h2>
@@ -314,7 +349,7 @@ supplied). "all" resolves to all available panels.</p></dd>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    Alpha:               0.05</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    Result:              PASS</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    Propensity scores (boosted regression forest):</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    Propensity scores:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>                            Real        Null</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    ----------------------------------------</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    Mean:                 0.5286      0.5292</span>
@@ -345,17 +380,20 @@ supplied). "all" resolves to all available panels.</p></dd>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    Outcome-adjusted               0.6058    0.0879  [  0.4336,   0.7780]</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    AIPW                           0.6102    0.0887  [  0.4363,   0.7841]</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 5. ESTIMATOR DIVERGENCE TESTS</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 5. ESTIMATOR COMPARISON</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> ------------------------------------------------------------------------</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    Comparison                    Difference   SE(diff)   z-stat   p-value</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    ----------------------------------------------------------------------</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    DiM vs IPW                       -0.0087     0.0051   -1.707    0.0879  </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    DiM vs Outcome-adj.              -0.0233     0.0197   -1.178    0.2386  </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    DiM vs AIPW                      -0.0276     0.0209   -1.324    0.1855  </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    IPW vs AIPW                      -0.0189     0.0200   -0.946    0.3443  </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    Descriptive only, not formal tests. Diff/SE divides each difference</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    by the two estimators' combined standard error, sqrt(SE1^2 + SE2^2).</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    The estimators are positively correlated, so this is conservative.</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    All four estimators agree closely, indicating the ATE estimate is</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    robust to the choice of nuisance model specification.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    Comparison                    Difference    Diff/SE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    -----------------------------------------------------</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    DiM vs IPW                       -0.0087      -0.07</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    DiM vs Outcome-adj.              -0.0233      -0.18</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    DiM vs AIPW                      -0.0276      -0.22</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    IPW vs AIPW                      -0.0189      -0.15</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    No two estimates are more than 2 combined standard errors apart.</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 6. ESTIMATOR GUIDE</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> ------------------------------------------------------------------------</span>
@@ -368,20 +406,22 @@ supplied). "all" resolves to all available panels.</p></dd>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    Divergence reveals which adjustment component (propensity vs.</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    outcome) most affects the estimate and warrants investigation.</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    Nuisance models are fit using honest, tuned boosted regression</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    forests (grf::boosted_regression_forest; honesty = TRUE,</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    tune.parameters = "all"); all predictions are out-of-bag.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    Propensity scores are out-of-bag predictions from an honest, tuned</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    boosted regression forest (grf::boosted_regression_forest).</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    They are bounded to [0.01, 0.99] before weighting.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    The outcome model is also an honest, tuned boosted regression</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    forest; its predictions are out-of-bag.</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    Treatment effects are estimated via grf::causal_forest</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    and grf::average_treatment_effect (target = "all").</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    Standard errors use the infinitesimal jackknife (IJ) influence</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    function. DiM SEs use Neyman's separate-variance (Welch) formula.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    and grf::average_treatment_effect (target = "all"), whose standard</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    errors come from the variance of the doubly robust scores.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    DiM SEs use Neyman's separate-variance (Welch) formula.</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    All confidence intervals use a normal approximation.</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    DiM (difference-in-means)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>      E[Y|W=1] - E[Y|W=0]. No covariate adjustment.</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    IPW (inverse propensity weighted)</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>      W.hat = boosted-RF propensity; Y.hat = mean(Y) (constant).</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>      W.hat = estimated propensity; Y.hat = mean(Y) (constant).</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>      Isolates the effect of propensity score reweighting.</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    Outcome-adjusted (regression adjustment)</span>

@@ -52,7 +52,7 @@ tests.
 
 ## Test Suite
 
-testthat 3, six files under `tests/testthat/` (entry point
+testthat 3, nine files under `tests/testthat/` (entry point
 `tests/testthat.R` → `test_check("MLbalance")`): - `test-fastcpt.R` —
 engine: returned structure, p-value, null distribution. -
 `test-fastcpt-backends.R` — optional backends (rpart/lda/qda), gated by
@@ -64,7 +64,13 @@ structure and
 [`vip()`](https://cetialphafive.github.io/MLbalance/reference/vip.md). -
 `test-coverage.R` — internal helpers (e.g. `.make_ci` confidence
 intervals). - `test-adversarial.R` — hostile/edge inputs (e.g. character
-treatment labels, NAs in `X`, unequal group sizes).
+treatment labels, NAs in `X`, unequal group sizes). -
+`test-metric-default.R` — the `metric = NULL` auto-default. -
+`test-design-args.R` — clusters/blocks/paired handling, treatment
+coding, cluster ID types, input validation, `leaveout`, parallel. -
+`test-estimation.R` — propensity model and bounds, block design
+propensities, `fastcpt.args` handling, estimator comparison in
+[`summary()`](https://rdrr.io/r/base/summary.html).
 
 ## Architecture
 
@@ -88,7 +94,11 @@ Three-layer design, each layer an S3 class:
     separate
     [`grf::causal_forest`](https://rdrr.io/pkg/grf/man/causal_forest.html)
     fits + `grf::average_treatment_effect(target.sample = "all")`
-    (propensity/outcome models are
+    (propensity:
+    [`grf::boosted_regression_forest`](https://rdrr.io/pkg/grf/man/boosted_regression_forest.html),
+    or with `blocks` the within-block treated share plus a
+    [`grf::regression_forest`](https://rdrr.io/pkg/grf/man/regression_forest.html)
+    for deviations; outcome:
     [`grf::boosted_regression_forest`](https://rdrr.io/pkg/grf/man/boosted_regression_forest.html)).
     Handles multi-arm treatments via pairwise comparisons against a
     control level, with a joint K-class CPT. Detects extreme propensity
@@ -158,14 +168,25 @@ designs
   0.95, overlap-weighted estimates (Li, Morgan & Zaslavsky, 2018) are
   automatically computed via
   `grf::average_treatment_effect(target.sample = "overlap")`.
-- **Propensity clamp**: pscores come from a *regression* forest, so they
-  can exit \[0,1\] under strong covariate–treatment association.
-  [`balance()`](https://cetialphafive.github.io/MLbalance/reference/balance.md)
-  clamps to `[eps, 1-eps]` (warning emitted, raw range reported) —
-  without it IPW/AIPW go NaN. Separately, scores outside
-  `overlap.threshold` (default `c(0.05, 0.95)`) trigger overlap-weighted
-  (OW) fallback estimates. Return fields: `overlap_flag`, `n_extreme`,
-  `overlap`.
+- **Propensity bounds**: pscores are bounded to `pscore.bounds` (default
+  `c(0.01, 0.99)`) before they are used as weights (warning emitted, raw
+  range reported). Separately, scores outside `overlap.threshold`
+  (default `c(0.05, 0.95)`), counted before bounding, trigger
+  overlap-weighted (OW) fallback estimates. Return fields:
+  `overlap_flag`, `n_extreme`, `overlap`, `overlap.threshold`,
+  `pscore.bounds`.
+- **Estimator comparison**:
+  [`summary.balance()`](https://cetialphafive.github.io/MLbalance/reference/balance.md)
+  reports differences between the four estimators divided by each pair’s
+  combined SE (`sqrt(SE1^2 + SE2^2)`), flagging ratios beyond 2.
+  Descriptive only, no tests; there is no `ate_cov` field.
+- **Parallel**: `fastcpt(parallel = TRUE)` sets each worker’s `RNGkind`
+  to the caller’s so results match the serial path for the same
+  `R.seed`, and uses a private mirai compute profile
+  (`.compute = "fastcpt"`). Workers load the *installed* package, so the
+  serial-vs-parallel test is skipped under `devtools::test()` and runs
+  only when checking with `NOT_CRAN=true` (`devtools::check()`, CI);
+  plain `R CMD check` skips all three parallel tests as on-CRAN.
 - **Paired test**: `fastcpt(paired = TRUE)` errors on multi-class
   treatments and unequal group sizes (previously silently produced
   invalid permutations). `fastcpt3()` and the mlr3 backend were removed.
@@ -177,10 +198,11 @@ ggdist, ggplot2, patchwork, mirai, glmnet, rpart, MASS, knitr,
 rmarkdown, tibble, withr, testthat
 
 `grf` is the heaviest dependency — boosted regression forests
-(propensity/outcome) and causal forests (IPW/outcome-adjusted/AIPW).
-`estimatr` supplies the cluster/block-aware DiM estimator.
-Plotting/distribution deps (ggplot2, ggdist, distributional, patchwork)
-are **Suggests, not Imports** — plot/summary code must guard them with
+(propensity/outcome), a regression forest for block-design propensity
+deviations, and causal forests (IPW/outcome-adjusted/AIPW). `estimatr`
+supplies the cluster/block-aware DiM estimator. Plotting/distribution
+deps (ggplot2, ggdist, distributional, patchwork) are **Suggests, not
+Imports** — plot/summary code must guard them with
 [`requireNamespace()`](https://rdrr.io/r/base/ns-load.html). Classifier
 backends (glmnet, rpart, MASS) and the `mirai` parallel backend are
 optional too.
