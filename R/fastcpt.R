@@ -813,8 +813,17 @@ function (trnZ, trnT, train.methods, frames = NULL)
     } else {
         S <- stats::predict(fern.fit, data.frame(newdata), scores = TRUE)
     }
-    S2 <- S - apply(S, 1, max)
-    probs <- exp(S2)
-    probs <- as.matrix(probs / rowSums(probs))
+    # Work on the scores as a matrix: the same subtraction, exp, row sum and
+    # division as on the data frame, without its per-column Ops methods.
+    S <- as.matrix(S)
+    rowmax <- S[, 1]
+    for (k in seq_len(ncol(S))[-1]) rowmax <- pmax(rowmax, S[, k])
+    # max() and pmax() can disagree on rows mixing NA and NaN: take those
+    # rows' maximum with max() itself.
+    miss <- is.na(rowmax)
+    if (any(miss))
+        rowmax[miss] <- apply(S[miss, , drop = FALSE], 1, max)
+    probs <- exp(S - rowmax)
+    probs <- probs / rowSums(probs)
     return(probs)
 }
