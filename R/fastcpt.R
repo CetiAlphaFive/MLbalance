@@ -571,6 +571,9 @@ function (method)
     else if (method == "lda") {
         rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
             # cpt-style: predict$posterior is K-column probability matrix in level order
+            # A fit without terms was made on the matrix Z itself.
+            if (is.null(classifier$terms))
+                return(stats::predict(classifier, newdata = Z)$posterior)
             stats::predict(classifier, newdata = .covariate_frame(Z, frames, data.frame))$posterior
         }
     }
@@ -720,6 +723,13 @@ function (method, classifier.args = list(), leaveout = 0)
     else if (method == "lda") {
         rval = function(Z, T, frames = NULL) {
             gn <- length(levels(T))
+            # A double matrix without NA is the matrix the formula method would
+            # build from it: fit on it directly and skip the model frame. Data
+            # frames (factor columns) and NA (dropped by na.omit) keep the
+            # formula path.
+            if (.is_plain_matrix(Z))
+                return(MASS::lda(Z, grouping = T, prior = rep(1 / gn, gn),
+                                 tol = 1e-05))
             MASS::lda(T ~ ., data = .training_frame(Z, T, frames),
                       prior = rep(1 / gn, gn), tol = 1e-05)
         }
@@ -777,6 +787,14 @@ function (trnZ, trnT, train.methods, frames = NULL)
     xy <- frames$xy
     xy[[1L]] <- T
     xy
+}
+
+#' Whether Z is a double matrix without NA, which a classifier can take as it
+#' is in place of the model matrix its formula method would build
+#' @keywords internal
+#' @noRd
+.is_plain_matrix <- function(Z) {
+    is.matrix(Z) && is.double(Z) && !anyNA(Z)
 }
 
 #' The covariates as a data frame: the prebuilt `data.frame(Z)` when there is
