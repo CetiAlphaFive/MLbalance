@@ -223,8 +223,13 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     nulldist = matrix(NA, perm.N, length(class.methods) + 1)
     colnames(nulldist) = c(class.methods, "ensemble")
 
+    # At leaveout = 0 every fit and prediction uses all of Z: build its data
+    # frames once here rather than once per fit and per prediction.
+    frames <- if (leaveout == 0) .fit_frames(Z, T) else NULL
+
     # Get test statistic for real data
-    teststat <- .getteststat(Z, T, leaveout, train.methods, test.methods, metric, ensemble.metric, leaveout.N)
+    teststat <- .getteststat(Z, T, leaveout, train.methods, test.methods, metric, ensemble.metric, leaveout.N,
+                             frames = frames)
 
     if (paired) {
         # Note: paired permutation test does not support parallel execution.
@@ -244,7 +249,7 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
             newT[T == 1] = 1 - newT[T == 0]
             newT = as.factor(newT)
             nulldist[i, ] = .getteststat(Z, newT, leaveout, train.methods,
-                test.methods, metric, ensemble.metric, leaveout.N)
+                test.methods, metric, ensemble.metric, leaveout.N, frames = frames)
             if (progress) utils::setTxtProgressBar(pb, i)
         }
         if (progress) close(pb)
@@ -281,10 +286,10 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
                 for (j in seq_along(ids)) {
                     set.seed(perm_seeds[ids[j]])
                     out[j, ] <- .getteststat(Z, perm_Ts[[ids[j]]], leaveout, train.methods,
-                        test.methods, metric, ensemble.metric, leaveout.N)
+                        test.methods, metric, ensemble.metric, leaveout.N, frames = frames)
                 }
                 out
-            }, Z = Z, leaveout = leaveout, train.methods = train.methods,
+            }, Z = Z, frames = frames, leaveout = leaveout, train.methods = train.methods,
                test.methods = test.methods, metric = metric,
                ensemble.metric = ensemble.metric, leaveout.N = leaveout.N,
                .getteststat = .getteststat, .train = .train,
@@ -308,7 +313,7 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
             for (i in seq_len(perm.N)) {
                 set.seed(perm_seeds[i])
                 nulldist[i, ] = .getteststat(Z, perm_Ts[[i]], leaveout, train.methods,
-                    test.methods, metric, ensemble.metric, leaveout.N)
+                    test.methods, metric, ensemble.metric, leaveout.N, frames = frames)
                 if (progress) utils::setTxtProgressBar(pb, i)
             }
             if (progress) close(pb)
@@ -354,14 +359,14 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
 #' @noRd
 .applyclassifiers <-
 function (tstZ, tstT, classifiers, test.methods, metric, ensemble.metric,
-    testistrain = FALSE)
+    testistrain = FALSE, frames = NULL)
 {
     rval = rep(NA, length(classifiers) + 1)
     if (nrow(tstZ) == 1) {
         class.output = rep(NA, length(classifiers) * length(levels(tstT)))
         dim(class.output) = c(length(classifiers), length(levels(tstT)))
         for (i in seq_along(classifiers)) class.output[i, ] = test.methods[[i]](tstZ,
-            classifiers[[i]], testistrain = testistrain)
+            classifiers[[i]], testistrain = testistrain, frames = frames)
         for (i in seq_along(classifiers)) rval[i] = metric(class.output[i,
             , drop = FALSE], tstT)
         dim(class.output) = c(1, dim(class.output))
@@ -374,7 +379,7 @@ function (tstZ, tstT, classifiers, test.methods, metric, ensemble.metric,
         dim(class.output) = c(nrow(tstZ), length(classifiers),
             length(levels(tstT)))
         for (i in seq_along(classifiers)) class.output[, i, ] = test.methods[[i]](tstZ,
-            classifiers[[i]], testistrain = testistrain)
+            classifiers[[i]], testistrain = testistrain, frames = frames)
         for (i in seq_along(classifiers)) rval[i] = metric(class.output[,
             i, ], tstT)
         rval[length(classifiers) + 1] = ensemble.metric(class.output,
@@ -509,7 +514,7 @@ function (metric)
 function (method)
 {
     if (method == "forest") {
-        rval = function(Z, classifier, testistrain = FALSE) {
+        rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
             if (testistrain)
                 return(classifier$predictions)
             if (is.null(colnames(Z)))
@@ -518,15 +523,15 @@ function (method)
         }
     }
     else if (method == "ferns") {
-        rval = function(Z, classifier, testistrain = FALSE) {
+        rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
             if (testistrain)
                 return(.softmax(classifier))
             else return(.softmax(classifier, Z))
         }
     }
     else if (method == "glmnet2") {
-        rval = function(Z, classifier, testistrain = FALSE) {
-            X <- stats::model.matrix(~.^2, data = as.data.frame(Z))[, -1, drop = FALSE]
+        rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
+            X <- stats::model.matrix(~.^2, data = .covariate_frame(Z, frames, as.data.frame))[, -1, drop = FALSE]
 
             # ensure test matrix matches training columns
             miss <- setdiff(classifier$cols, colnames(X))
@@ -543,8 +548,8 @@ function (method)
         }
     }
     else if (method == "lm") {
-        rval = function(Z, classifier, testistrain = FALSE) {
-            X <- as.data.frame(Z)
+        rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
+            X <- .covariate_frame(Z, frames, as.data.frame)
             # Align columns with training data
             miss <- setdiff(classifier$cols, colnames(X))
             if (length(miss)) {
@@ -558,20 +563,20 @@ function (method)
         }
     }
     else if (method == "rpart") {
-        rval = function(Z, classifier, testistrain = FALSE) {
+        rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
             # rpart predict with type = "prob" returns matrix in factor-level order
-            stats::predict(classifier, newdata = data.frame(Z), type = "prob")
+            stats::predict(classifier, newdata = .covariate_frame(Z, frames, data.frame), type = "prob")
         }
     }
     else if (method == "lda") {
-        rval = function(Z, classifier, testistrain = FALSE) {
+        rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
             # cpt-style: predict$posterior is K-column probability matrix in level order
-            stats::predict(classifier, newdata = data.frame(Z))$posterior
+            stats::predict(classifier, newdata = .covariate_frame(Z, frames, data.frame))$posterior
         }
     }
     else if (method == "qda") {
-        rval = function(Z, classifier, testistrain = FALSE) {
-            stats::predict(classifier, newdata = data.frame(Z))$posterior
+        rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
+            stats::predict(classifier, newdata = .covariate_frame(Z, frames, data.frame))$posterior
         }
     }
     else {
@@ -594,12 +599,12 @@ function (class.methods)
 #' @noRd
 .getteststat <-
 function (Z, T, leaveout, train.methods, test.methods, metric,
-    ensemble.metric, leaveout.N)
+    ensemble.metric, leaveout.N, frames = NULL)
 {
     if (leaveout == 0) {
-        classifiers = .train(Z, T, train.methods)
+        classifiers = .train(Z, T, train.methods, frames = frames)
         return(.applyclassifiers(Z, T, classifiers, test.methods,
-            metric, ensemble.metric, testistrain = TRUE))
+            metric, ensemble.metric, testistrain = TRUE, frames = frames))
     }
     else if ((leaveout == 1) & (leaveout.N == nrow(Z))) {
         metric.mat = matrix(NA, leaveout.N, length(train.methods) +
@@ -655,7 +660,7 @@ function (method, classifier.args = list(), leaveout = 0)
         ranger_args <- utils::modifyList(forest_defaults, user_args)
         ranger_args <- ranger_args[setdiff(names(ranger_args),
                           c("formula", "data", "probability", "num.threads", "x", "y"))]
-        rval = function(Z, T) {
+        rval = function(Z, T, frames = NULL) {
             n_threads <- getOption("fastcpt.num.threads", parallel::detectCores() - 1L)
             args_i <- ranger_args
             # ranger's extratrees splitrule cannot handle missing values; fall back to
@@ -665,7 +670,7 @@ function (method, classifier.args = list(), leaveout = 0)
                 args_i$num.random.splits <- NULL
             }
             do.call(ranger::ranger, c(
-                list(formula = T ~ ., data = data.frame(T = T, Z),
+                list(formula = T ~ ., data = .training_frame(Z, T, frames),
                      probability = TRUE, num.threads = n_threads),
                 args_i))
         }
@@ -673,17 +678,17 @@ function (method, classifier.args = list(), leaveout = 0)
     else if (method == "ferns") {
         n_ferns <- if (!is.null(classifier.args$ferns)) classifier.args$ferns else 500L
         fern_depth <- if (!is.null(classifier.args$depth)) classifier.args$depth else 5L
-        rval = function(Z, T) {
-            return(rFerns::rFerns(T ~ ., importance = "none", ferns = n_ferns, depth = fern_depth, data = data.frame(T = T, Z)))
+        rval = function(Z, T, frames = NULL) {
+            return(rFerns::rFerns(T ~ ., importance = "none", ferns = n_ferns, depth = fern_depth, data = .training_frame(Z, T, frames)))
         }
     }
     else if (method == "glmnet2") {
         n_folds <- if (!is.null(classifier.args$nfolds)) classifier.args$nfolds else 5L
         en_alpha <- if (!is.null(classifier.args$alpha)) classifier.args$alpha else 0.5
-        rval = function(Z, T) {
+        rval = function(Z, T, frames = NULL) {
             if (length(levels(T)) != 2)
                 stop("glmnet2 supports binary T only.")
-            X <- stats::model.matrix(~.^2, data = as.data.frame(Z))[, -1, drop = FALSE]
+            X <- stats::model.matrix(~.^2, data = .covariate_frame(Z, frames, as.data.frame))[, -1, drop = FALSE]
             y <- as.integer(T) - 1L
             fit <- glmnet::cv.glmnet(x = X, y = y, family = "binomial",
                                       alpha = en_alpha, nfolds = n_folds)
@@ -691,10 +696,10 @@ function (method, classifier.args = list(), leaveout = 0)
         }
     }
     else if (method == "lm") {
-        rval = function(Z, T) {
+        rval = function(Z, T, frames = NULL) {
             if (length(levels(T)) != 2)
                 stop("lm supports binary T only.")
-            X <- as.data.frame(Z)
+            X <- .covariate_frame(Z, frames, as.data.frame)
             cols <- colnames(X)
             # Keep the response inside the data under a reserved name, so a
             # covariate that happens to be called `y` cannot stand in for it.
@@ -706,23 +711,23 @@ function (method, classifier.args = list(), leaveout = 0)
     else if (method == "rpart") {
         cp_val    <- if (!is.null(classifier.args$cp)) classifier.args$cp else 0.01
         minbucket <- if (!is.null(classifier.args$minbucket)) classifier.args$minbucket else 7L
-        rval = function(Z, T) {
-            rpart::rpart(T ~ ., data = data.frame(T = T, Z),
+        rval = function(Z, T, frames = NULL) {
+            rpart::rpart(T ~ ., data = .training_frame(Z, T, frames),
                          method = "class",
                          control = rpart::rpart.control(cp = cp_val, minbucket = minbucket))
         }
     }
     else if (method == "lda") {
-        rval = function(Z, T) {
+        rval = function(Z, T, frames = NULL) {
             gn <- length(levels(T))
-            MASS::lda(T ~ ., data = data.frame(T = T, Z),
+            MASS::lda(T ~ ., data = .training_frame(Z, T, frames),
                       prior = rep(1 / gn, gn), tol = 1e-05)
         }
     }
     else if (method == "qda") {
-        rval = function(Z, T) {
+        rval = function(Z, T, frames = NULL) {
             gn <- length(levels(T))
-            MASS::qda(T ~ ., data = data.frame(T = T, Z),
+            MASS::qda(T ~ ., data = .training_frame(Z, T, frames),
                       prior = rep(1 / gn, gn))
         }
     }
@@ -745,12 +750,41 @@ function (class.methods, classifier.args = list(), leaveout = 0)
 #' @keywords internal
 #' @noRd
 .train <-
-function (trnZ, trnT, train.methods)
+function (trnZ, trnT, train.methods, frames = NULL)
 {
     rval = list()
     for (i in seq_along(train.methods)) rval[[i]] = train.methods[[i]](trnZ,
-        trnT)
+        trnT, frames = frames)
     return(rval)
+}
+
+#' Data frames for fitting on all of Z
+#'
+#' At leaveout = 0 every classifier is fitted and evaluated on all rows of Z,
+#' once per permutation. `xy` is `data.frame(T = T, Z)` (its treatment column
+#' is replaced on each fit) and `x` is `data.frame(Z)`, built once per call.
+#' @keywords internal
+#' @noRd
+.fit_frames <- function(Z, T) {
+    list(xy = data.frame(T = T, Z), x = data.frame(Z))
+}
+
+#' `data.frame(T = T, Z)`, from the prebuilt frame when there is one
+#' @keywords internal
+#' @noRd
+.training_frame <- function(Z, T, frames = NULL) {
+    if (is.null(frames)) return(data.frame(T = T, Z))
+    xy <- frames$xy
+    xy[[1L]] <- T
+    xy
+}
+
+#' The covariates as a data frame: the prebuilt `data.frame(Z)` when there is
+#' one, otherwise `convert(Z)`
+#' @keywords internal
+#' @noRd
+.covariate_frame <- function(Z, frames = NULL, convert = data.frame) {
+    if (is.null(frames)) convert(Z) else frames$x
 }
 
 #' @keywords internal
