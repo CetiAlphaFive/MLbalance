@@ -549,6 +549,15 @@ function (method)
     }
     else if (method == "lm") {
         rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
+            fit <- classifier$fit
+            # At leaveout = 0 the test rows are the training rows: when lm kept
+            # every row and the fit is of full rank, its fitted values are the
+            # predictions, without rebuilding the model frame and matrix.
+            if (testistrain && is.null(fit$na.action) &&
+                fit$rank == length(fit$coefficients)) {
+                p1 <- pmin(pmax(as.numeric(fit$fitted.values), 0), 1)
+                return(cbind(1 - p1, p1))
+            }
             X <- .covariate_frame(Z, frames, as.data.frame)
             # Align columns with training data
             miss <- setdiff(classifier$cols, colnames(X))
