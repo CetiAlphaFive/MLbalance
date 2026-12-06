@@ -485,8 +485,10 @@ function (metric)
     else if (metric == "rate") {
         rval = function(prob, tstT) {
             indexmat = cbind(seq_len(nrow(prob)), tstT)
-            temp = prob - apply(prob, 1, max) == 0
-            temp = temp/apply(temp, 1, sum)
+            rowmax = prob[, 1]
+            for (k in seq_len(ncol(prob))[-1]) rowmax = pmax(rowmax, prob[, k])
+            temp = prob - rowmax == 0
+            temp = temp/rowSums(temp)
             return(mean(temp[indexmat]))
         }
     }
