@@ -225,7 +225,7 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
 
     # At leaveout = 0 every fit and prediction uses all of Z: build its data
     # frames once here rather than once per fit and per prediction.
-    frames <- if (leaveout == 0) .fit_frames(Z, T) else NULL
+    frames <- if (leaveout == 0) .fit_frames(Z, T, lm = "lm" %in% class.methods) else NULL
 
     # Get test statistic for real data
     teststat <- .getteststat(Z, T, leaveout, train.methods, test.methods, metric, ensemble.metric, leaveout.N,
@@ -549,6 +549,11 @@ function (method)
     }
     else if (method == "lm") {
         rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
+            # Fitted values from the design matrix factored once per call.
+            if (!is.null(classifier$fitted)) {
+                p1 <- pmin(pmax(classifier$fitted, 0), 1)
+                return(cbind(1 - p1, p1))
+            }
             fit <- classifier$fit
             # At leaveout = 0 the test rows are the training rows: when lm kept
             # every row and the fit is of full rank, its fitted values are the
@@ -715,6 +720,13 @@ function (method, classifier.args = list(), leaveout = 0)
         rval = function(Z, T, frames = NULL) {
             if (length(levels(T)) != 2)
                 stop("lm supports binary T only.")
+            # At leaveout = 0 only the response changes between fits: take the
+            # fitted values from the QR of cbind(1, Z) that .fit_frames()
+            # factored once, the same LINPACK least squares lm() runs.
+            if (!is.null(frames$lm.qr)) {
+                y <- as.integer(T) - 1
+                return(list(fitted = as.numeric(y - qr.resid(frames$lm.qr, y))))
+            }
             X <- .covariate_frame(Z, frames, as.data.frame)
             cols <- colnames(X)
             # Keep the response inside the data under a reserved name, so a
@@ -786,10 +798,18 @@ function (trnZ, trnT, train.methods, frames = NULL)
 #' At leaveout = 0 every classifier is fitted and evaluated on all rows of Z,
 #' once per permutation. `xy` is `data.frame(T = T, Z)` (its treatment column
 #' is replaced on each fit) and `x` is `data.frame(Z)`, built once per call.
+#' With `lm = TRUE` and a double matrix Z without NA, `lm.qr` is the QR of the
+#' design matrix `cbind(1, Z)` that `lm()` would factor on every fit, kept only
+#' when it is of full rank (otherwise the lm backend calls `lm()` itself).
 #' @keywords internal
 #' @noRd
-.fit_frames <- function(Z, T) {
-    list(xy = data.frame(T = T, Z), x = data.frame(Z))
+.fit_frames <- function(Z, T, lm = FALSE) {
+    frames <- list(xy = data.frame(T = T, Z), x = data.frame(Z))
+    if (lm && .is_plain_matrix(Z)) {
+        lm.qr <- qr(cbind(1, Z), tol = 1e-07)
+        if (lm.qr$rank == ncol(lm.qr$qr)) frames$lm.qr <- lm.qr
+    }
+    frames
 }
 
 #' `data.frame(T = T, Z)`, from the prebuilt frame when there is one
