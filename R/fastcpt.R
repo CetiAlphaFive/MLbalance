@@ -677,6 +677,14 @@ function (method, classifier.args = list(), leaveout = 0)
         ranger_args <- utils::modifyList(forest_defaults, user_args)
         ranger_args <- ranger_args[setdiff(names(ranger_args),
                           c("formula", "data", "probability", "num.threads", "x", "y"))]
+        # At leaveout = 0 only the OOB predictions are used: fit on the level
+        # codes of T, which ranger grows into the same probability forest as
+        # the factor without its per-fit factor handling. A factor is kept
+        # where ranger reads its levels: predict() on a stored forest
+        # (leaveout > 0), class.weights (checked against nlevels(y)) and
+        # respect.unordered.factors (recodes covariates by the response).
+        codes_y <- leaveout == 0 &&
+            !any(c("class.weights", "respect.unordered.factors") %in% names(user_args))
         rval = function(Z, T, frames = NULL) {
             n_threads <- getOption("fastcpt.num.threads", parallel::detectCores() - 1L)
             args_i <- ranger_args
@@ -686,10 +694,24 @@ function (method, classifier.args = list(), leaveout = 0)
                 args_i$splitrule <- "gini"
                 args_i$num.random.splits <- NULL
             }
-            do.call(ranger::ranger, c(
-                list(formula = T ~ ., data = .training_frame(Z, T, frames),
+            if (!codes_y)
+                return(do.call(ranger::ranger, c(
+                    list(formula = T ~ ., data = .training_frame(Z, T, frames),
+                         probability = TRUE, num.threads = n_threads),
+                    args_i)))
+            # The x/y interface on the covariate data frame (the columns
+            # `T ~ .` selects, in the same order). ranger names the
+            # probability columns by the codes in order of first appearance;
+            # put them back in level order, as it does for a factor.
+            y <- as.integer(T)
+            fit <- do.call(ranger::ranger, c(
+                list(x = .covariate_frame(Z, frames, data.frame), y = y,
                      probability = TRUE, num.threads = n_threads),
                 args_i))
+            pred <- fit$predictions[, match(seq_len(nlevels(T)), unique(y)), drop = FALSE]
+            colnames(pred) <- levels(T)
+            fit$predictions <- pred
+            fit
         }
     }
     else if (method == "ferns") {
