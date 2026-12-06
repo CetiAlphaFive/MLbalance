@@ -682,7 +682,11 @@ function (method, classifier.args = list(), leaveout = 0)
         n_ferns <- if (!is.null(classifier.args$ferns)) classifier.args$ferns else 500L
         fern_depth <- if (!is.null(classifier.args$depth)) classifier.args$depth else 5L
         rval = function(Z, T, frames = NULL) {
-            return(rFerns::rFerns(T ~ ., importance = "none", ferns = n_ferns, depth = fern_depth, data = .training_frame(Z, T, frames)))
+            # rFerns' x/y interface on the covariate frame: its formula
+            # method would rebuild this same frame and response from
+            # data.frame(T = T, Z).
+            return(rFerns::rFerns(x = .covariate_frame(Z, frames, data.frame), y = T,
+                                  importance = "none", ferns = n_ferns, depth = fern_depth))
         }
     }
     else if (method == "glmnet2") {
