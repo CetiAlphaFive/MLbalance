@@ -152,11 +152,11 @@ development package \pkg{frf} (not on CRAN; must be installed separately)
 }
 
 The \code{"frf"} backend is experimental and may change or be removed.
-It grows a classification forest of 100 trees and handles missing values
-and factor covariates itself. Its class probabilities are vote fractions:
-the share of an observation's out-of-bag trees voting for each class at
-\code{leaveout = 0}, and the share of all trees for held-out rows. It needs
-\pkg{frf} 0.0.2 or later.
+It grows a probability forest of 100 trees (\code{probability = TRUE}) and
+handles missing values and factor covariates itself. Its class probabilities
+are leaf class proportions averaged over an observation's out-of-bag trees
+at \code{leaveout = 0}, and over all trees for held-out rows. It needs
+\pkg{frf} 0.0.4 or later.
 }
 \examples{
 \donttest{

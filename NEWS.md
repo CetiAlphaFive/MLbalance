@@ -5,7 +5,8 @@
 * `fastcpt()` gains an experimental classifier, `class.methods = "frf"`, a
   random forest from the development package frf (not on CRAN; install it
   separately). It handles missing values and factor covariates itself, and
-  its class probabilities are out-of-bag vote fractions. The backend may
+  grows a probability forest, so its class probabilities are out-of-bag
+  averages of leaf class proportions. It needs frf 0.0.4 or later. The backend may
   change or be removed.
 
 ## Changes to `balance()`

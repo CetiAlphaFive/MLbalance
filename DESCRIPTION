@@ -23,7 +23,7 @@ Suggests:
     glmnet,
     rpart,
     MASS,
-    frf (>= 0.0.2),
+    frf (>= 0.0.4),
     knitr,
     rmarkdown,
     tibble,

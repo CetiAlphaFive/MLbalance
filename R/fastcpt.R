@@ -25,11 +25,11 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #' }
 #'
 #' The \code{"frf"} backend is experimental and may change or be removed.
-#' It grows a classification forest of 100 trees and handles missing values
-#' and factor covariates itself. Its class probabilities are vote fractions:
-#' the share of an observation's out-of-bag trees voting for each class at
-#' \code{leaveout = 0}, and the share of all trees for held-out rows. It needs
-#' \pkg{frf} 0.0.2 or later.
+#' It grows a probability forest of 100 trees (\code{probability = TRUE}) and
+#' handles missing values and factor covariates itself. Its class probabilities
+#' are leaf class proportions averaged over an observation's out-of-bag trees
+#' at \code{leaveout = 0}, and over all trees for held-out rows. It needs
+#' \pkg{frf} 0.0.4 or later.
 #'
 #' @param Z The data. An n by p matrix, where n is the number of observations, and p is the number of covariates.
 #' @param T The treatment variable. Is converted to a factor; unused factor levels are dropped.
@@ -149,8 +149,8 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     if ("frf" %in% class.methods) {
         if (!requireNamespace("frf", quietly = TRUE))
             stop("Package 'frf' is required for the experimental frf classifier. It is a development package that is not on CRAN and must be installed separately.", call. = FALSE)
-        if (utils::packageVersion("frf") < "0.0.2")
-            stop("The experimental frf classifier needs frf 0.0.2 or later (out-of-bag vote fractions); the installed version is ",
+        if (utils::packageVersion("frf") < "0.0.4")
+            stop("The experimental frf classifier needs frf 0.0.4 or later (probability forests); the installed version is ",
                  as.character(utils::packageVersion("frf")), ".", call. = FALSE)
     }
     if (!missing(ranger.seed))
@@ -614,8 +614,8 @@ function (method)
         }
     }
     else if (method == "frf") {
-        # Experimental. Out-of-bag vote fractions on the training rows, vote
-        # fractions over all trees for held-out rows.
+        # Experimental. Out-of-bag class probabilities on the training rows,
+        # probabilities from all trees for held-out rows.
         rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
             if (testistrain && !is.null(classifier$oob.prob))
                 return(classifier$oob.prob)
@@ -824,7 +824,9 @@ function (method, classifier.args = list(), leaveout = 0)
                             c("formula", "data", "x", "y", "num.threads", "oob.error",
                               "write.forest", "alpha"))
         user_args <- as.list(classifier.args[intersect(names(classifier.args), frf_keys)])
-        frf_args <- utils::modifyList(list(num.trees = 100L), user_args)
+        # A probability forest by default, as the ranger backend grows; frf
+        # then uses a minimum node size of 10.
+        frf_args <- utils::modifyList(list(num.trees = 100L, probability = TRUE), user_args)
         rval = function(Z, T, frames = NULL) {
             n_threads <- getOption("fastcpt.num.threads", parallel::detectCores() - 1L)
             fit <- do.call(frf::frf, c(
@@ -833,7 +835,7 @@ function (method, classifier.args = list(), leaveout = 0)
                      write.forest = (leaveout != 0)),   # OOB path needs no stored forest
                 frf_args))
             if (leaveout == 0) {
-                # Out-of-bag vote fractions, columns in level order. A row
+                # Out-of-bag class probabilities, columns in level order. A row
                 # that was in every tree's sample has none (NA) and gets
                 # equal shares.
                 prob <- fit$probabilities
