@@ -25,8 +25,10 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #' }
 #'
 #' The \code{"frf"} backend is experimental and may change or be removed.
-#' It grows a probability forest of 100 trees (\code{probability = TRUE}) and
-#' handles missing values and factor covariates itself. Its class probabilities
+#' It grows a probability forest of 100 extremely-randomized trees
+#' (\code{probability = TRUE}, \code{splitrule = "extratrees"}), the same
+#' kind of forest as the \code{"forest"} backend, and handles missing values
+#' and factor covariates itself. Its class probabilities
 #' are leaf class proportions averaged over an observation's out-of-bag trees
 #' at \code{leaveout = 0}, and over all trees for held-out rows. It needs
 #' \pkg{frf} 0.0.4 or later.
@@ -824,9 +826,12 @@ function (method, classifier.args = list(), leaveout = 0)
                             c("formula", "data", "x", "y", "num.threads", "oob.error",
                               "write.forest", "alpha"))
         user_args <- as.list(classifier.args[intersect(names(classifier.args), frf_keys)])
-        # A probability forest by default, as the ranger backend grows; frf
-        # then uses a minimum node size of 10.
-        frf_args <- utils::modifyList(list(num.trees = 100L, probability = TRUE), user_args)
+        # A probability forest of extremely-randomized trees by default, as
+        # the ranger backend grows; frf then uses a minimum node size of 10
+        # and one random split per candidate variable. frf's extratrees takes
+        # missing values, so there is no fallback to gini.
+        frf_args <- utils::modifyList(list(num.trees = 100L, probability = TRUE,
+                                           splitrule = "extratrees"), user_args)
         rval = function(Z, T, frames = NULL) {
             n_threads <- getOption("fastcpt.num.threads", parallel::detectCores() - 1L)
             fit <- do.call(frf::frf, c(

@@ -24,17 +24,19 @@ test_that("frf backend runs, defaults to the OOB rate, and is reproducible", {
   expect_identical(again$nulldist, res$nulldist)
 })
 
-test_that("frf backend grows a probability forest unless told otherwise", {
+test_that("frf backend grows an extratrees probability forest unless told otherwise", {
   skip_if_not_installed("frf", "0.0.4")
   d <- frf_data()
   run <- function(...) fastcpt(d$Z, d$W, class.methods = "frf", metric = "probability",
                                perm.N = 30, progress = FALSE, ...)
   default <- run()
-  asked <- run(classifier.args = list(probability = TRUE))
+  asked <- run(classifier.args = list(probability = TRUE, splitrule = "extratrees"))
   votes <- run(classifier.args = list(probability = FALSE))
+  gini <- run(classifier.args = list(splitrule = "gini"))
   expect_identical(default$teststat, asked$teststat)
   expect_identical(default$nulldist, asked$nulldist)
   expect_false(identical(default$nulldist, votes$nulldist))
+  expect_false(identical(default$nulldist, gini$nulldist))
 })
 
 test_that("frf backend uses out-of-bag class probabilities for the probability metric", {
