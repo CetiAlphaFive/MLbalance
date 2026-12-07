@@ -8,7 +8,7 @@ frf_data <- function(n = 200) {
 }
 
 test_that("frf backend runs, defaults to the OOB rate, and is reproducible", {
-  skip_if_not_installed("frf")
+  skip_if_not_installed("frf", "0.0.2")
   d <- frf_data()
   res <- fastcpt(d$Z, d$W, class.methods = "frf", perm.N = 40, progress = FALSE)
   expect_s3_class(res, "fastcpt")
@@ -25,7 +25,7 @@ test_that("frf backend runs, defaults to the OOB rate, and is reproducible", {
 })
 
 test_that("frf backend uses out-of-bag vote fractions for the probability metric", {
-  skip_if_not_installed("frf")
+  skip_if_not_installed("frf", "0.0.2")
   d <- frf_data()
   rate <- fastcpt(d$Z, d$W, class.methods = "frf", perm.N = 30, progress = FALSE)
   prob <- fastcpt(d$Z, d$W, class.methods = "frf", metric = "probability", perm.N = 30,
@@ -38,7 +38,7 @@ test_that("frf backend uses out-of-bag vote fractions for the probability metric
 })
 
 test_that("frf backend detects a clear imbalance", {
-  skip_if_not_installed("frf")
+  skip_if_not_installed("frf", "0.0.2")
   d <- frf_data()
   W <- as.integer(d$Z[, 1] > 0)
   res <- fastcpt(d$Z, W, class.methods = "frf", perm.N = 50, progress = FALSE)
@@ -46,7 +46,7 @@ test_that("frf backend detects a clear imbalance", {
 })
 
 test_that("frf backend takes missing values, factors and three arms", {
-  skip_if_not_installed("frf")
+  skip_if_not_installed("frf", "0.0.2")
   d <- frf_data(n = 210)
   Zdf <- data.frame(d$Z, g = factor(rep(c("a", "b", "c"), d$n / 3)))
   Zdf[c(3, 40, 77), "x1"] <- NA
@@ -61,7 +61,7 @@ test_that("frf backend takes missing values, factors and three arms", {
 })
 
 test_that("frf backend predicts held-out rows and joins an ensemble", {
-  skip_if_not_installed("frf")
+  skip_if_not_installed("frf", "0.0.2")
   d <- frf_data()
   held <- fastcpt(d$Z, d$W, class.methods = "frf", leaveout = 0.2, leaveout.N = 5,
                   perm.N = 30, progress = FALSE)
@@ -74,7 +74,7 @@ test_that("frf backend predicts held-out rows and joins an ensemble", {
 
 test_that("frf backend gives the same result in parallel", {
   skip_on_cran()
-  skip_if_not_installed("frf")
+  skip_if_not_installed("frf", "0.0.2")
   skip_if_not_installed("mirai")
   skip_if(isTRUE(parallel::detectCores() < 3), "needs at least 3 cores")
   # Workers load the installed package, which under devtools::test() may not be

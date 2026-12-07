@@ -29,7 +29,7 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #' and factor covariates itself. Its class probabilities are vote fractions:
 #' the share of an observation's out-of-bag trees voting for each class at
 #' \code{leaveout = 0}, and the share of all trees for held-out rows. It needs
-#' a build of \pkg{frf} that returns out-of-bag vote fractions.
+#' \pkg{frf} 0.0.2 or later.
 #'
 #' @param Z The data. An n by p matrix, where n is the number of observations, and p is the number of covariates.
 #' @param T The treatment variable. Is converted to a factor; unused factor levels are dropped.
@@ -146,8 +146,12 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     if (any(c("lda", "qda") %in% class.methods) && !requireNamespace("MASS", quietly = TRUE)) {
         stop("Package 'MASS' is required for lda / qda classifiers.", call. = FALSE)
     }
-    if ("frf" %in% class.methods && !requireNamespace("frf", quietly = TRUE)) {
-        stop("Package 'frf' is required for the experimental frf classifier. It is a development package that is not on CRAN and must be installed separately.", call. = FALSE)
+    if ("frf" %in% class.methods) {
+        if (!requireNamespace("frf", quietly = TRUE))
+            stop("Package 'frf' is required for the experimental frf classifier. It is a development package that is not on CRAN and must be installed separately.", call. = FALSE)
+        if (utils::packageVersion("frf") < "0.0.2")
+            stop("The experimental frf classifier needs frf 0.0.2 or later (out-of-bag vote fractions); the installed version is ",
+                 as.character(utils::packageVersion("frf")), ".", call. = FALSE)
     }
     if (!missing(ranger.seed))
         warning("'ranger.seed' is deprecated and has no effect; reproducibility is controlled by 'R.seed'. ",
@@ -816,8 +820,6 @@ function (method, classifier.args = list(), leaveout = 0)
         # Experimental: frf is a development package that is not on CRAN.
         # `alpha` is not forwarded: classifier.args uses it for cv.glmnet's
         # mixing parameter, and frf's `alpha` means something else.
-        if (!"write.forest" %in% names(formals(frf::frf)))
-            stop("The installed 'frf' does not return out-of-bag vote fractions; install a newer build of frf.", call. = FALSE)
         frf_keys <- setdiff(names(formals(frf::frf)),
                             c("formula", "data", "x", "y", "num.threads", "oob.error",
                               "write.forest", "alpha"))

@@ -156,7 +156,7 @@ It grows a classification forest of 100 trees and handles missing values
 and factor covariates itself. Its class probabilities are vote fractions:
 the share of an observation's out-of-bag trees voting for each class at
 \code{leaveout = 0}, and the share of all trees for held-out rows. It needs
-a build of \pkg{frf} that returns out-of-bag vote fractions.
+\pkg{frf} 0.0.2 or later.
 }
 \examples{
 \donttest{
