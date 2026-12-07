@@ -153,12 +153,10 @@ development package \pkg{frf} (not on CRAN; must be installed separately)
 
 The \code{"frf"} backend is experimental and may change or be removed.
 It grows a classification forest of 100 trees and handles missing values
-and factor covariates itself. At \code{leaveout = 0} \pkg{frf} returns
-out-of-bag class votes rather than class probabilities, so each
-observation's predicted probabilities are 0 or 1: \code{metric = "rate"}
-(the default there) is exact, while \code{"probability"} and \code{"mse"}
-carry no more information than \code{"rate"}. With \code{leaveout > 0} the
-vote fractions of the held-out rows are used.
+and factor covariates itself. Its class probabilities are vote fractions:
+the share of an observation's out-of-bag trees voting for each class at
+\code{leaveout = 0}, and the share of all trees for held-out rows. It needs
+a build of \pkg{frf} that returns out-of-bag vote fractions.
 }
 \examples{
 \donttest{

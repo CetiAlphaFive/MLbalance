@@ -14,13 +14,27 @@ test_that("frf backend runs, defaults to the OOB rate, and is reproducible", {
   expect_s3_class(res, "fastcpt")
   expect_true(res$pval >= 0 && res$pval <= 1)
   expect_length(res$nulldist, 40)
-  # OOB class votes: the statistic is a classification rate
+  # the default statistic at leaveout = 0 is the out-of-bag classification
+  # rate: a multiple of 1/(2n), since tied rows count half
   expect_true(res$teststat >= 0 && res$teststat <= 1)
-  expect_equal(res$teststat * d$n, round(res$teststat * d$n))
+  expect_equal(res$teststat * 2 * d$n, round(res$teststat * 2 * d$n))
 
   again <- fastcpt(d$Z, d$W, class.methods = "frf", perm.N = 40, progress = FALSE)
   expect_identical(again$teststat, res$teststat)
   expect_identical(again$nulldist, res$nulldist)
+})
+
+test_that("frf backend uses out-of-bag vote fractions for the probability metric", {
+  skip_if_not_installed("frf")
+  d <- frf_data()
+  rate <- fastcpt(d$Z, d$W, class.methods = "frf", perm.N = 30, progress = FALSE)
+  prob <- fastcpt(d$Z, d$W, class.methods = "frf", metric = "probability", perm.N = 30,
+                  progress = FALSE)
+  expect_true(prob$teststat > 0 && prob$teststat < 1)
+  # vote fractions, not 0/1 classes: the mean probability of the true class
+  # is not the classification rate
+  expect_false(isTRUE(all.equal(prob$teststat, rate$teststat)))
+  expect_gt(length(unique(prob$nulldist)), 20)
 })
 
 test_that("frf backend detects a clear imbalance", {

@@ -26,12 +26,10 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #'
 #' The \code{"frf"} backend is experimental and may change or be removed.
 #' It grows a classification forest of 100 trees and handles missing values
-#' and factor covariates itself. At \code{leaveout = 0} \pkg{frf} returns
-#' out-of-bag class votes rather than class probabilities, so each
-#' observation's predicted probabilities are 0 or 1: \code{metric = "rate"}
-#' (the default there) is exact, while \code{"probability"} and \code{"mse"}
-#' carry no more information than \code{"rate"}. With \code{leaveout > 0} the
-#' vote fractions of the held-out rows are used.
+#' and factor covariates itself. Its class probabilities are vote fractions:
+#' the share of an observation's out-of-bag trees voting for each class at
+#' \code{leaveout = 0}, and the share of all trees for held-out rows. It needs
+#' a build of \pkg{frf} that returns out-of-bag vote fractions.
 #'
 #' @param Z The data. An n by p matrix, where n is the number of observations, and p is the number of covariates.
 #' @param T The treatment variable. Is converted to a factor; unused factor levels are dropped.
@@ -612,8 +610,8 @@ function (method)
         }
     }
     else if (method == "frf") {
-        # Experimental. Out-of-bag class votes (one-hot) on the training rows,
-        # vote fractions for held-out rows.
+        # Experimental. Out-of-bag vote fractions on the training rows, vote
+        # fractions over all trees for held-out rows.
         rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
             if (testistrain && !is.null(classifier$oob.prob))
                 return(classifier$oob.prob)
@@ -818,26 +816,27 @@ function (method, classifier.args = list(), leaveout = 0)
         # Experimental: frf is a development package that is not on CRAN.
         # `alpha` is not forwarded: classifier.args uses it for cv.glmnet's
         # mixing parameter, and frf's `alpha` means something else.
+        if (!"write.forest" %in% names(formals(frf::frf)))
+            stop("The installed 'frf' does not return out-of-bag vote fractions; install a newer build of frf.", call. = FALSE)
         frf_keys <- setdiff(names(formals(frf::frf)),
-                            c("formula", "data", "x", "y", "num.threads", "oob.error", "alpha"))
+                            c("formula", "data", "x", "y", "num.threads", "oob.error",
+                              "write.forest", "alpha"))
         user_args <- as.list(classifier.args[intersect(names(classifier.args), frf_keys)])
         frf_args <- utils::modifyList(list(num.trees = 100L), user_args)
         rval = function(Z, T, frames = NULL) {
             n_threads <- getOption("fastcpt.num.threads", parallel::detectCores() - 1L)
             fit <- do.call(frf::frf, c(
                 list(x = .frf_covariates(Z, frames), y = T, num.threads = n_threads,
-                     oob.error = (leaveout == 0)),
+                     oob.error = (leaveout == 0),
+                     write.forest = (leaveout != 0)),   # OOB path needs no stored forest
                 frf_args))
             if (leaveout == 0) {
-                # frf returns the out-of-bag class, not vote fractions: one
-                # row of 0/1 per observation. A row that was in every tree's
-                # sample has no out-of-bag class and gets equal shares.
-                K <- nlevels(T)
-                oob <- as.integer(fit$predictions)
-                prob <- matrix(0, length(oob), K, dimnames = list(NULL, levels(T)))
-                seen <- !is.na(oob)
-                prob[cbind(which(seen), oob[seen])] <- 1
-                prob[!seen, ] <- 1 / K
+                # Out-of-bag vote fractions, columns in level order. A row
+                # that was in every tree's sample has none (NA) and gets
+                # equal shares.
+                prob <- fit$probabilities
+                never <- is.na(prob[, 1])
+                if (any(never)) prob[never, ] <- 1 / ncol(prob)
                 fit$oob.prob <- prob
             }
             fit
