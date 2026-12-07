@@ -42,7 +42,7 @@ fastcpt(
 
 \item{leaveout}{The number of observations from each treatment group to include in the test set. If 0, no data is left out and the in-sample test statistic is used. (See note below.) If an integer greater than or equal to 1, the number of observations from each treatment group to leave out. Values between 0 and 1 are converted to \code{ceiling(min(table(T))*leaveout)}. Must be smaller than the smallest treatment group.}
 
-\item{class.methods}{A character vector of the different classification methods to use. Can be "forest", "ferns", "glmnet2", "lm", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well. "rpart", "lda", and "qda" require their respective Suggests packages to be installed.}
+\item{class.methods}{A character vector of the different classification methods to use. Can be "forest", "ferns", "glmnet2", "lm", "rpart", "lda", "qda", or "frf" (experimental). Default is "ferns" which is fast and handles interactions well. "rpart", "lda", and "qda" require their respective Suggests packages to be installed.}
 
 \item{metric}{Which test statistic to use. Can be "rate" (classification
 accuracy), "mse", "logscore", or "probability". If left \code{NULL} (the
@@ -87,8 +87,9 @@ Ignored (permutations run sequentially) when \code{paired = TRUE}.}
 Defaults to \code{interactive()}.}
 
 \item{classifier.args}{Optional named list of hyperparameters forwarded to the
-classifier training functions. Supported keys: \code{num.trees} (for ranger forest,
-default 100), \code{ferns} (number of ferns for rFerns, default 500),
+classifier training functions. Supported keys: \code{num.trees} (for ranger forest
+and for the experimental frf forest, default 100; other \code{frf::frf} arguments
+except \code{alpha} are forwarded to frf too), \code{ferns} (number of ferns for rFerns, default 500),
 \code{depth} (fern depth for rFerns, default 5), \code{nfolds} (for cv.glmnet,
 default 5), \code{alpha} (elastic net mixing for cv.glmnet, default 0.5),
 \code{cp} (rpart complexity parameter, default 0.01), \code{minbucket}
@@ -146,7 +147,18 @@ Supported classifiers (\code{class.methods}):
 \item \code{"rpart"} — CART decision tree (Suggests: rpart)
 \item \code{"lda"} — linear discriminant analysis (Suggests: MASS)
 \item \code{"qda"} — quadratic discriminant analysis (Suggests: MASS)
+\item \code{"frf"} — \strong{experimental}: random forest from the
+development package \pkg{frf} (not on CRAN; must be installed separately)
 }
+
+The \code{"frf"} backend is experimental and may change or be removed.
+It grows a classification forest of 100 trees and handles missing values
+and factor covariates itself. At \code{leaveout = 0} \pkg{frf} returns
+out-of-bag class votes rather than class probabilities, so each
+observation's predicted probabilities are 0 or 1: \code{metric = "rate"}
+(the default there) is exact, while \code{"probability"} and \code{"mse"}
+carry no more information than \code{"rate"}. With \code{leaveout > 0} the
+vote fractions of the held-out rows are used.
 }
 \examples{
 \donttest{

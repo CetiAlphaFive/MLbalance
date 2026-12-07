@@ -1,5 +1,15 @@
 # MLbalance (development version)
 
+## Experimental
+
+* `fastcpt()` gains an experimental classifier, `class.methods = "frf"`, a
+  random forest from the development package frf (not on CRAN; install it
+  separately). It handles missing values and factor covariates itself. At
+  `leaveout = 0` frf returns out-of-bag class votes rather than probabilities,
+  so `metric = "rate"` (the default there) is exact and `"probability"` and
+  `"mse"` carry no more information than `"rate"`. The backend may change or
+  be removed.
+
 ## Changes to `balance()`
 
 * New argument `pscore.bounds` (default `c(0.01, 0.99)`) bounds the propensity

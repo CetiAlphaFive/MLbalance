@@ -20,12 +20,23 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #'   \item \code{"rpart"} — CART decision tree (Suggests: rpart)
 #'   \item \code{"lda"} — linear discriminant analysis (Suggests: MASS)
 #'   \item \code{"qda"} — quadratic discriminant analysis (Suggests: MASS)
+#'   \item \code{"frf"} — \strong{experimental}: random forest from the
+#'     development package \pkg{frf} (not on CRAN; must be installed separately)
 #' }
+#'
+#' The \code{"frf"} backend is experimental and may change or be removed.
+#' It grows a classification forest of 100 trees and handles missing values
+#' and factor covariates itself. At \code{leaveout = 0} \pkg{frf} returns
+#' out-of-bag class votes rather than class probabilities, so each
+#' observation's predicted probabilities are 0 or 1: \code{metric = "rate"}
+#' (the default there) is exact, while \code{"probability"} and \code{"mse"}
+#' carry no more information than \code{"rate"}. With \code{leaveout > 0} the
+#' vote fractions of the held-out rows are used.
 #'
 #' @param Z The data. An n by p matrix, where n is the number of observations, and p is the number of covariates.
 #' @param T The treatment variable. Is converted to a factor; unused factor levels are dropped.
 #' @param leaveout The number of observations from each treatment group to include in the test set. If 0, no data is left out and the in-sample test statistic is used. (See note below.) If an integer greater than or equal to 1, the number of observations from each treatment group to leave out. Values between 0 and 1 are converted to \code{ceiling(min(table(T))*leaveout)}. Must be smaller than the smallest treatment group.
-#' @param class.methods A character vector of the different classification methods to use. Can be "forest", "ferns", "glmnet2", "lm", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well. "rpart", "lda", and "qda" require their respective Suggests packages to be installed.
+#' @param class.methods A character vector of the different classification methods to use. Can be "forest", "ferns", "glmnet2", "lm", "rpart", "lda", "qda", or "frf" (experimental). Default is "ferns" which is fast and handles interactions well. "rpart", "lda", and "qda" require their respective Suggests packages to be installed.
 #' @param metric Which test statistic to use. Can be "rate" (classification
 #'   accuracy), "mse", "logscore", or "probability". If left \code{NULL} (the
 #'   default) the metric is auto-selected: out-of-bag backends ("forest" and
@@ -53,8 +64,9 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #' @param progress Logical. If TRUE, displays a progress bar during permutation testing.
 #'   Defaults to \code{interactive()}.
 #' @param classifier.args Optional named list of hyperparameters forwarded to the
-#'   classifier training functions. Supported keys: \code{num.trees} (for ranger forest,
-#'   default 100), \code{ferns} (number of ferns for rFerns, default 500),
+#'   classifier training functions. Supported keys: \code{num.trees} (for ranger forest
+#'   and for the experimental frf forest, default 100; other \code{frf::frf} arguments
+#'   except \code{alpha} are forwarded to frf too), \code{ferns} (number of ferns for rFerns, default 500),
 #'   \code{depth} (fern depth for rFerns, default 5), \code{nfolds} (for cv.glmnet,
 #'   default 5), \code{alpha} (elastic net mixing for cv.glmnet, default 0.5),
 #'   \code{cp} (rpart complexity parameter, default 0.01), \code{minbucket}
@@ -136,6 +148,9 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     if (any(c("lda", "qda") %in% class.methods) && !requireNamespace("MASS", quietly = TRUE)) {
         stop("Package 'MASS' is required for lda / qda classifiers.", call. = FALSE)
     }
+    if ("frf" %in% class.methods && !requireNamespace("frf", quietly = TRUE)) {
+        stop("Package 'frf' is required for the experimental frf classifier. It is a development package that is not on CRAN and must be installed separately.", call. = FALSE)
+    }
     if (!missing(ranger.seed))
         warning("'ranger.seed' is deprecated and has no effect; reproducibility is controlled by 'R.seed'. ",
                 "To set ranger's own seed use classifier.args = list(seed = ...).", call. = FALSE)
@@ -199,11 +214,11 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     train.methods = .gettrainmethods(class.methods, classifier.args, leaveout)
     test.methods = .gettestmethods(class.methods)
     # Auto-select the test statistic when the user leaves `metric` unset.
-    # Out-of-bag backends (forest, ferns) at leaveout = 0 use the OOB
+    # Out-of-bag backends (forest, ferns, frf) at leaveout = 0 use the OOB
     # classification accuracy "rate" (matching cpt's OOB-rate behaviour);
     # everything else defaults to the softer, recommended "probability".
     if (is.null(metric)) {
-        oob.default <- (leaveout == 0) && all(class.methods %in% c("forest", "ferns"))
+        oob.default <- (leaveout == 0) && all(class.methods %in% c("forest", "ferns", "frf"))
         metric <- if (oob.default) "rate" else "probability"
     }
     metric_name <- if (is.character(metric)) metric else "custom"
@@ -596,6 +611,17 @@ function (method)
             stats::predict(classifier, newdata = .covariate_frame(Z, frames, data.frame))$posterior
         }
     }
+    else if (method == "frf") {
+        # Experimental. Out-of-bag class votes (one-hot) on the training rows,
+        # vote fractions for held-out rows.
+        rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
+            if (testistrain && !is.null(classifier$oob.prob))
+                return(classifier$oob.prob)
+            n_threads <- getOption("fastcpt.num.threads", parallel::detectCores() - 1L)
+            stats::predict(classifier, .frf_covariates(Z, frames), type = "prob",
+                           num.threads = n_threads)$predictions
+        }
+    }
     else {
         stop("Unknown classification method: ", method, call. = FALSE)
     }
@@ -788,6 +814,35 @@ function (method, classifier.args = list(), leaveout = 0)
                       prior = rep(1 / gn, gn))
         }
     }
+    else if (method == "frf") {
+        # Experimental: frf is a development package that is not on CRAN.
+        # `alpha` is not forwarded: classifier.args uses it for cv.glmnet's
+        # mixing parameter, and frf's `alpha` means something else.
+        frf_keys <- setdiff(names(formals(frf::frf)),
+                            c("formula", "data", "x", "y", "num.threads", "oob.error", "alpha"))
+        user_args <- as.list(classifier.args[intersect(names(classifier.args), frf_keys)])
+        frf_args <- utils::modifyList(list(num.trees = 100L), user_args)
+        rval = function(Z, T, frames = NULL) {
+            n_threads <- getOption("fastcpt.num.threads", parallel::detectCores() - 1L)
+            fit <- do.call(frf::frf, c(
+                list(x = .frf_covariates(Z, frames), y = T, num.threads = n_threads,
+                     oob.error = (leaveout == 0)),
+                frf_args))
+            if (leaveout == 0) {
+                # frf returns the out-of-bag class, not vote fractions: one
+                # row of 0/1 per observation. A row that was in every tree's
+                # sample has no out-of-bag class and gets equal shares.
+                K <- nlevels(T)
+                oob <- as.integer(fit$predictions)
+                prob <- matrix(0, length(oob), K, dimnames = list(NULL, levels(T)))
+                seen <- !is.na(oob)
+                prob[cbind(which(seen), oob[seen])] <- 1
+                prob[!seen, ] <- 1 / K
+                fit$oob.prob <- prob
+            }
+            fit
+        }
+    }
     else {
         stop("Unknown classification method: ", method, call. = FALSE)
     }
@@ -858,6 +913,14 @@ function (trnZ, trnT, train.methods, frames = NULL)
 #' @noRd
 .covariate_frame <- function(Z, frames = NULL, convert = data.frame) {
     if (is.null(frames)) convert(Z) else frames$x
+}
+
+# Covariates for the experimental frf backend: a numeric matrix as it is
+# (frf takes missing values), anything else as the covariate data frame.
+#' @keywords internal
+#' @noRd
+.frf_covariates <- function(Z, frames = NULL) {
+    if (is.matrix(Z) && is.numeric(Z)) Z else .covariate_frame(Z, frames, data.frame)
 }
 
 #' @keywords internal
