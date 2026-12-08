@@ -149,13 +149,13 @@ Diagnostic plots for a fitted \code{balance} object.
 }
 \details{
 Propensity scores are out-of-bag predictions from an honest, tuned
-\code{grf::boosted_regression_forest}. When \code{blocks} is supplied, assignment
+\code{roadrunner::boosted_regression_frf}. When \code{blocks} is supplied, assignment
 probabilities differ across blocks by design, so the propensity score is instead
 the treated share of units within the block plus an honest
-\code{grf::regression_forest} estimate of covariate-driven deviations from that
+\code{roadrunner::frf} regression-forest estimate of covariate-driven deviations from that
 share. Neither model is constrained to \code{[0, 1]}, so scores are bounded to
 \code{pscore.bounds} before they enter the IPW and AIPW estimators. The outcome
-model is also a tuned \code{grf::boosted_regression_forest}.
+model is also a tuned \code{roadrunner::boosted_regression_frf}.
 
 \code{summary()} compares the four estimators descriptively, reporting each
 difference divided by the two estimators' combined standard error

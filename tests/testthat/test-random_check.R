@@ -22,7 +22,7 @@ test_that("vip returns a data frame with correct columns", {
   colnames(X) <- paste0("V", seq_len(p))
   Y <- rnorm(n)
 
-  model <- grf::regression_forest(X = X, Y = Y, num.trees = 500, seed = 1995)
+  model <- roadrunner::frf(x = X, y = Y, num.trees = 500, honesty = TRUE, seed = 1995)
   vi <- vip(model)
 
   expect_s3_class(vi, "data.frame")

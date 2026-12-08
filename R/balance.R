@@ -60,13 +60,13 @@ utils::globalVariables(c("estimator", "estimate", "val", ".dist", "arm", "compar
 #'
 #' @details
 #' Propensity scores are out-of-bag predictions from an honest, tuned
-#' \code{grf::boosted_regression_forest}. When \code{blocks} is supplied, assignment
+#' \code{roadrunner::boosted_regression_frf}. When \code{blocks} is supplied, assignment
 #' probabilities differ across blocks by design, so the propensity score is instead
 #' the treated share of units within the block plus an honest
-#' \code{grf::regression_forest} estimate of covariate-driven deviations from that
+#' \code{roadrunner::frf} regression-forest estimate of covariate-driven deviations from that
 #' share. Neither model is constrained to \code{[0, 1]}, so scores are bounded to
 #' \code{pscore.bounds} before they enter the IPW and AIPW estimators. The outcome
-#' model is also a tuned \code{grf::boosted_regression_forest}.
+#' model is also a tuned \code{roadrunner::boosted_regression_frf}.
 #'
 #' \code{summary()} compares the four estimators descriptively, reporting each
 #' difference divided by the two estimators' combined standard error
@@ -136,7 +136,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
 
   # Check for grf
   if (!requireNamespace("grf", quietly = TRUE)) {
-    stop("Package 'grf' is required for propensity score modeling (and optional treatment effect estimation).", call. = FALSE)
+    stop("Package 'grf' is required for treatment effect estimation.", call. = FALSE)
   }
 
   # Input validation
@@ -346,7 +346,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
       tryCatch(expr, error = function(e) {
         if (grepl("honesty fraction", e$message, fixed = TRUE)) {
           stop(sprintf(
-            "Sample too small or too imbalanced for the grf nuisance models (n = %d, min group = %d in '%s' vs '%s'). For the balance test alone, call balance() without Y or use fastcpt() directly.",
+            "Sample too small or too imbalanced for the nuisance models (n = %d, min group = %d in '%s' vs '%s'). For the balance test alone, call balance() without Y or use fastcpt() directly.",
             n_sub, n_min_group, arm, control), call. = FALSE)
         }
         stop(e)
@@ -360,26 +360,13 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
     # estimate of covariate-driven deviations from it.
     .fit_propensity <- function(w) {
       if (is.null(blocks_sub)) {
-        boosted <- .wrap_grf(grf::boosted_regression_forest(
-          X = X_prop_sub,
-          Y = w,
-          honesty = TRUE,
-          tune.parameters = "all",
-          seed = seed,
-          clusters = clusters_grf
-        ))
+        boosted <- .wrap_grf(.boosted_forest(X_prop_sub, w, seed = seed, clusters = clusters_grf))
         forest <- boosted$forests[[1]]   # first boosting step, for variable importance
         scores <- as.numeric(boosted$predictions)
       } else {
         design_share <- stats::ave(as.numeric(w), blocks_sub, FUN = mean)
-        forest <- .wrap_grf(grf::regression_forest(
-          X = X_prop_sub,
-          Y = w - design_share,
-          honesty = TRUE,
-          tune.parameters = "all",
-          seed = seed,
-          clusters = clusters_grf
-        ))
+        forest <- .wrap_grf(.regression_forest(X_prop_sub, w - design_share, seed = seed,
+                                               clusters = clusters_grf))
         scores <- design_share + as.numeric(forest$predictions)
       }
       list(forest = forest, scores = scores)
@@ -440,14 +427,8 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
       e_hat <- pscores_real_list[[arm_name]]
 
       # Shared outcome model (boosted RF), used by all outcome-adjusting forests
-      outcome_forest <- .wrap_grf(grf::boosted_regression_forest(
-        X = X_matrix_sub,
-        Y = Y_sub,
-        honesty = TRUE,
-        tune.parameters = "all",
-        seed = seed,
-        clusters = clusters_grf
-      ))
+      outcome_forest <- .wrap_grf(.boosted_forest(X_matrix_sub, Y_sub, seed = seed,
+                                                  clusters = clusters_grf))
       Y_hat <- as.numeric(outcome_forest$predictions)
 
       # IPW: estimated propensity, flat outcome model
@@ -1010,10 +991,10 @@ summary.balance <- function(object, ...) {
   cat("\n")
   if (is.null(object$blocks)) {
     cat("   Propensity scores are out-of-bag predictions from an honest, tuned\n")
-    cat("   boosted regression forest (grf::boosted_regression_forest).\n")
+    cat("   boosted regression forest (roadrunner::boosted_regression_frf).\n")
   } else {
     cat("   Propensity scores are the within-block treated share plus an honest\n")
-    cat("   regression-forest estimate (grf::regression_forest, out-of-bag) of\n")
+    cat("   regression-forest estimate (roadrunner::frf, out-of-bag) of\n")
     cat("   covariate-driven deviations from it.\n")
   }
   if (!is.null(object$pscore.bounds)) {

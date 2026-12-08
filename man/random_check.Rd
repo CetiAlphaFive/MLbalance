@@ -25,7 +25,7 @@ random_check(
 
 \item{R.seed}{Random seed used in set.seed (for replicability).}
 
-\item{grf.seed}{Random seed used in grf's seed (for replicability).}
+\item{grf.seed}{Random seed for the forests (for replicability).}
 
 \item{breaks}{Number of breaks in output histogram. Default is 25.}
 

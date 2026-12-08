@@ -7,20 +7,25 @@
 vip(model)
 }
 \arguments{
-\item{model}{Trained GRF Model Object}
+\item{model}{A forest fitted by \code{roadrunner::frf} with
+\code{honesty = TRUE}, such as the first boosting step of the propensity
+model in a \code{\link{random_check}} result
+(\code{result$prop.model.real$forests[[1]]}).}
 }
 \value{
 A data frame with columns \code{varname} (column names of the input data) and
 \code{vip} (variable importance scores), sorted in decreasing order of importance.
 }
 \description{
-This convenience function takes a trained grf model object and returns a data frame of variable importance scores using grf's simple variable importance metric.
+This convenience function takes a fitted forest and returns a data frame of
+variable importance scores: the depth-weighted share of splits on each
+covariate.
 }
 \examples{
 \donttest{
-x <- data.frame(X1 = rnorm(1000))
-y <- rnorm(1000)
-model <- grf::regression_forest(X = x, Y = y)
+x <- data.frame(X1 = rnorm(1000), X2 = rnorm(1000))
+y <- x$X1 + rnorm(1000)
+model <- roadrunner::frf(x = x, y = y, honesty = TRUE)
 vip(model)
 }
 }

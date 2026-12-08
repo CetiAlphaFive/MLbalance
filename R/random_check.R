@@ -4,27 +4,35 @@
 utils::globalVariables(c("val", "var"))
 #
 #
-# This measure of variable importance is explained in the appendix, comes from grf. Function to arrange scores
+# This measure of variable importance is explained in the appendix: grf's split-frequency measure. Function to arrange scores
 #
 #' Variable Importance Function
-#' @import grf
-#' @param model Trained GRF Model Object
+#' @param model A forest fitted by \code{roadrunner::frf} with
+#'   \code{honesty = TRUE}, such as the first boosting step of the propensity
+#'   model in a \code{\link{random_check}} result
+#'   (\code{result$prop.model.real$forests[[1]]}).
 #' @description
-#' This convenience function takes a trained grf model object and returns a data frame of variable importance scores using grf's simple variable importance metric.
+#' This convenience function takes a fitted forest and returns a data frame of
+#' variable importance scores: the depth-weighted share of splits on each
+#' covariate.
 #'
 #' @return A data frame with columns `varname` (column names of the input data) and
 #'   `vip` (variable importance scores), sorted in decreasing order of importance.
 #'
 #' @examples
 #' \donttest{
-#' x <- data.frame(X1 = rnorm(1000))
-#' y <- rnorm(1000)
-#' model <- grf::regression_forest(X = x, Y = y)
+#' x <- data.frame(X1 = rnorm(1000), X2 = rnorm(1000))
+#' y <- x$X1 + rnorm(1000)
+#' model <- roadrunner::frf(x = x, y = y, honesty = TRUE)
 #' vip(model)
 #' }
 #' @export
 vip <- function(model){
-  vip_scores <- data.frame(varname = colnames(model$X.orig),vip = grf::variable_importance(model))
+  if (!inherits(model, "frf"))
+    stop("vip() needs a forest fitted by roadrunner::frf() with honesty = TRUE.", call. = FALSE)
+  scores <- roadrunner::variable_importance(model)
+  varnames <- model$independent.variable.names
+  vip_scores <- data.frame(varname = varnames, vip = as.numeric(scores))
   vip_scores[order(vip_scores$vip, decreasing = TRUE),]
 }
 #
@@ -34,7 +42,7 @@ vip <- function(model){
 #' @param W_sim Simulated treatment assignment vector. If not provided, permuted W_real is used.
 #' @param X Pre-treatment covariate matrix or data frame.
 #' @param R.seed Random seed used in set.seed (for replicability).
-#' @param grf.seed Random seed used in grf's seed (for replicability).
+#' @param grf.seed Random seed for the forests (for replicability).
 #' @param breaks Number of breaks in output histogram. Default is 25.
 #' @param facet facet by treatment assignment. Default is FALSE.
 #' @description
@@ -121,10 +129,10 @@ random_check <- function(W_real, W_sim = NULL, X, R.seed = 1995, grf.seed = 1995
     if(length(unique(W_real)) <= 2 & !is.null(W_sim)){message("Simple Count Table(s)\n"); message(paste(utils::capture.output(print(table(W_real))), collapse = "\n")); message(paste(utils::capture.output(print(table(W_sim))), collapse = "\n"))}
   }
 
-  # Build numeric matrix for grf: ordered factors → numeric, unordered → one-hot
+  # Build numeric matrix for the forests: ordered factors → numeric, unordered → one-hot
   X_matrix <- .prepare_covariates_for_grf(X)
 
-  # Coerce treatment to numeric for grf (consistent with balance())
+  # Coerce treatment to numeric for the forests (consistent with balance())
   if (!is.numeric(W_real)) {
     W_real <- as.numeric(as.factor(W_real)) - 1
   }
@@ -138,11 +146,11 @@ random_check <- function(W_real, W_sim = NULL, X, R.seed = 1995, grf.seed = 1995
     W_sim <- .permute_treatment(W_real, clusters, blocks)
   }
 
-  # Build a treatment propensity model with the real treatment assignment vector. Boosted reg forest from grf.
-  g.real  <- grf::boosted_regression_forest(X = X_matrix, Y = W_real, honesty = TRUE, tune.parameters = "all", seed = grf.seed, clusters = clusters)
+  # Build a treatment propensity model with the real treatment assignment vector: an honest, tuned boosted regression forest.
+  g.real  <- .boosted_forest(X_matrix, W_real, seed = grf.seed, clusters = clusters)
 
-  # Build a treatment propensity model with the simulated treatment assignment vector. Boosted reg forest from grf.
-  g.sim   <- grf::boosted_regression_forest(X = X_matrix, Y = W_sim,  honesty = TRUE, tune.parameters = "all", seed = grf.seed, clusters = clusters)
+  # Build a treatment propensity model with the simulated treatment assignment vector.
+  g.sim   <- .boosted_forest(X_matrix, W_sim, seed = grf.seed, clusters = clusters)
 
   # Build a data frame for the diagnostics plot
   plot.df <- data.frame(var = factor(c(rep("Real",NROW(g.real$predictions)),rep("Null",NROW(g.sim$predictions))),

@@ -317,14 +317,14 @@ test_that("balance() errors when X is a plain list (not data.frame)", {
 # balance(): small sample and degenerate cases
 # ============================================================================
 
-test_that("balance() errors on very small n (n = 20, 10 per group)", {
-  # BUG #5: grf crashes with honesty fraction error for small samples.
-  # Now gives an informative error.
+test_that("balance() runs on very small n (n = 20, 10 per group)", {
+  # BUG #5: grf stopped with an honesty fraction error for small samples.
+  # The roadrunner forests fit them.
   set.seed(1995)
   n <- 20
   W <- rep(0:1, each = 10)
   X <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
-  expect_error(balance(W = W, X = X, perm.N = 50), "too small|too imbalanced")
+  expect_s3_class(suppressWarnings(balance(W = W, X = X, perm.N = 50)), "balance")
 })
 
 test_that("balance() handles extreme treatment imbalance (190 vs 10)", {
@@ -338,15 +338,15 @@ test_that("balance() handles extreme treatment imbalance (190 vs 10)", {
   expect_true(result$overlap_flag)
 })
 
-test_that("balance() errors on p > n (more covariates than observations)", {
-  # BUG #5: same grf honesty crash for small n (40 obs, 20 per group)
-  # Now gives an informative error.
+test_that("balance() runs on p > n (more covariates than observations)", {
+  # BUG #5: grf stopped with an honesty fraction error here too (40 obs,
+  # 20 per group). The roadrunner forests fit it.
   set.seed(1995)
   n <- 40
   p <- 60
   W <- rep(0:1, each = 20)
   X <- data.frame(matrix(rnorm(n * p), n, p))
-  expect_error(balance(W = W, X = X, perm.N = 50), "too small|too imbalanced")
+  expect_s3_class(suppressWarnings(balance(W = W, X = X, perm.N = 50)), "balance")
 })
 
 test_that("balance() handles all identical covariate rows (no variation)", {

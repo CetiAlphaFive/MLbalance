@@ -12,6 +12,15 @@ the fitters listed here differ from earlier versions for the same seed.
   `Z` contains `NA`. `classifier.args` forwards `roadrunner::frf()` arguments
   (`splitrule`, `min.node.size`, `sample.fraction`, `probability`, ...);
   ranger is no longer a dependency.
+* The propensity and outcome models in `balance()` and `random_check()` are
+  now `roadrunner::boosted_regression_frf()` (and `roadrunner::frf()` for the
+  block-design propensity model) instead of grf's boosted and regression
+  forests. Propensity scores and the IPW, outcome-adjusted and AIPW estimates
+  move slightly. Samples that grf rejected with an "honesty fraction" error
+  (roughly n below 50) are now fitted.
+* `vip()` takes a forest fitted by `roadrunner::frf(honesty = TRUE)`, such as
+  `random_check()$prop.model.real$forests[[1]]`; it no longer takes grf
+  forests. MLbalance no longer attaches grf's namespace.
 
 ## Changes to `balance()`
 

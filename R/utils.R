@@ -111,13 +111,30 @@ utils::globalVariables(character(0))
   }
   if (any(vapply(X_grf, is.factor, logical(1)))) {
     # na.pass keeps rows with missing values (the default drops them, which
-    # would misalign X with W and Y); grf handles NA in covariates itself.
+    # would misalign X with W and Y); the forests handle NA in covariates.
     mf <- stats::model.frame(~ . - 1, data = X_grf, na.action = stats::na.pass)
     X_grf <- stats::model.matrix(attr(mf, "terms"), data = mf)
   } else {
     X_grf <- as.matrix(X_grf)
   }
   X_grf
+}
+
+# Honest, tuned forests from roadrunner, with out-of-bag predictions in
+# $predictions. roadrunner's note about the subsampling it tunes with is
+# silenced.
+#' @keywords internal
+#' @noRd
+.boosted_forest <- function(X, Y, seed, clusters = NULL) {
+  suppressMessages(roadrunner::boosted_regression_frf(
+    X = X, Y = Y, honesty = TRUE, tune.parameters = "all", seed = seed, clusters = clusters))
+}
+
+#' @keywords internal
+#' @noRd
+.regression_forest <- function(X, Y, seed, clusters = NULL) {
+  suppressMessages(roadrunner::frf(
+    x = X, y = Y, honesty = TRUE, tune.parameters = "all", seed = seed, clusters = clusters))
 }
 
 #' @keywords internal
