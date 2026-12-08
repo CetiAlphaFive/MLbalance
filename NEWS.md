@@ -16,8 +16,8 @@ the fitters listed here differ from earlier versions for the same seed.
   now `roadrunner::boosted_regression_frf()` (and `roadrunner::frf()` for the
   block-design propensity model) instead of grf's boosted and regression
   forests. Propensity scores and the IPW, outcome-adjusted and AIPW estimates
-  move slightly. Samples that grf rejected with an "honesty fraction" error
-  (roughly n below 50) are now fitted.
+  move slightly. Small samples that grf rejected with an "honesty fraction"
+  error (for example 10 units per arm) are now fitted.
 * `vip()` takes a forest fitted by `roadrunner::frf(honesty = TRUE)`, such as
   `random_check()$prop.model.real$forests[[1]]`; it no longer takes grf
   forests. MLbalance no longer attaches grf's namespace.
