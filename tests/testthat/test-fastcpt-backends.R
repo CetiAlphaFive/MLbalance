@@ -67,9 +67,8 @@ test_that("fastcpt rpart detects real signal", {
   expect_lt(res$pval, 0.05)
 })
 
-test_that("fastcpt lda + ranger ensemble works", {
+test_that("fastcpt lda + forest ensemble works", {
   skip_if_not_installed("MASS")
-  skip_if_not_installed("ranger")
   set.seed(1995)
   n <- 200; p <- 4
   W <- rep(c(1, 2), each = n / 2)
@@ -98,7 +97,7 @@ test_that(".gettrainmethod accepts a leaveout argument", {
   expect_silent(MLbalance:::.gettrainmethod("forest", list(), leaveout = 0))
 })
 
-test_that("forest forwards ranger args from classifier.args (splitrule)", {
+test_that("forest forwards roadrunner::frf args from classifier.args (splitrule)", {
   set.seed(1995)
   Z <- matrix(rnorm(200 * 5), 200, 5); W <- rep(c(0, 1), each = 100)
   res <- fastcpt(Z, W, class.methods = "forest", perm.N = 50, progress = FALSE,
@@ -107,7 +106,7 @@ test_that("forest forwards ranger args from classifier.args (splitrule)", {
   expect_true(is.numeric(res$pvals[["forest"]]) && !is.na(res$pvals[["forest"]]))
 })
 
-test_that("forest ignores non-ranger classifier.args keys", {
+test_that("forest ignores classifier.args keys that are not forest arguments", {
   set.seed(1995)
   Z <- matrix(rnorm(200 * 5), 200, 5); W <- rep(c(0, 1), each = 100)
   res <- fastcpt(Z, W, class.methods = "forest", perm.N = 50, progress = FALSE,
@@ -150,7 +149,7 @@ test_that("default forest run returns a valid, in-range p-value", {
   expect_lte(res$pvals[["forest"]], 1)
 })
 
-test_that("default forest (extratrees) falls back to gini on NA in Z", {
+test_that("default forest (extratrees) takes NA in Z", {
   set.seed(1995)
   Z <- matrix(rnorm(200 * 5), 200, 5); Z[1, 1] <- NA
   W <- rep(c(0, 1), each = 100)

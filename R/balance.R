@@ -49,7 +49,7 @@ utils::globalVariables(c("estimator", "estimate", "val", ".dist", "arm", "compar
 #' @param fastcpt.args A named list of additional arguments to pass to \code{\link{fastcpt}}.
 #'   For example, \code{fastcpt.args = list(parallel = TRUE, leaveout = 0.2)}.
 #'   You can also pass classifier-specific hyperparameters through this list, e.g.,
-#'   \code{fastcpt.args = list(classifier.args = list(num.trees = 1000))} for ranger,
+#'   \code{fastcpt.args = list(classifier.args = list(num.trees = 1000))} for the forest,
 #'   \code{list(classifier.args = list(ferns = 1000))} for rFerns, or
 #'   \code{list(classifier.args = list(nfolds = 10))} for cv.glmnet.
 #'   You can also use this to run an ensemble of classifiers:
@@ -230,7 +230,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
   treatment_arms <- setdiff(all_levels, control)
   multiarm <- n_arms > 2
 
-  # Convert X to data frame; X_df is passed to fastcpt (ranger/ferns handle factors natively)
+  # Convert X to data frame; X_df is passed to fastcpt (the forest and ferns handle factors natively)
   X_df <- as.data.frame(X)
 
   # Convert Date/POSIXt columns to numeric (days since epoch) — grf and ferns need numeric/factor

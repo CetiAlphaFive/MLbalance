@@ -8,35 +8,31 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #' classifiers to distinguish observations by treatment label; if classification
 #' beats chance under permutation inference, the null of equal distributions is
 #' rejected. Derived from the \code{cpt} package (Gagnon-Bartsch), reworked for
-#' speed via \code{ranger}, random ferns, regularized logit (\code{glmnet2}), and
+#' speed via a \pkg{roadrunner} random forest, random ferns, regularized logit (\code{glmnet2}), and
 #' an optional \code{mirai} parallel backend.
 #'
 #' Supported classifiers (\code{class.methods}):
 #' \itemize{
 #'   \item \code{"ferns"} — random ferns (default; fast, native interactions)
-#'   \item \code{"forest"} — ranger random forest
+#'   \item \code{"forest"} — random forest (\code{roadrunner::frf})
 #'   \item \code{"glmnet2"} — elastic-net logit with 2-way interactions (binary only)
 #'   \item \code{"lm"} — linear probability model
 #'   \item \code{"rpart"} — CART decision tree (Suggests: rpart)
 #'   \item \code{"lda"} — linear discriminant analysis (Suggests: MASS)
 #'   \item \code{"qda"} — quadratic discriminant analysis (Suggests: MASS)
-#'   \item \code{"frf"} — \strong{experimental}: random forest from the
-#'     development package \pkg{frf} (not on CRAN; must be installed separately)
 #' }
 #'
-#' The \code{"frf"} backend is experimental and may change or be removed.
-#' It grows a probability forest of 100 extremely-randomized trees
-#' (\code{probability = TRUE}, \code{splitrule = "extratrees"}), the same
-#' kind of forest as the \code{"forest"} backend, and handles missing values
-#' and factor covariates itself. Its class probabilities
-#' are leaf class proportions averaged over an observation's out-of-bag trees
-#' at \code{leaveout = 0}, and over all trees for held-out rows. It needs
-#' \pkg{frf} 0.0.4 or later.
+#' The \code{"forest"} backend grows a probability forest of 100
+#' extremely-randomized trees (\code{probability = TRUE},
+#' \code{splitrule = "extratrees"}) and handles missing values and factor
+#' covariates itself. Its class probabilities are leaf class proportions
+#' averaged over an observation's out-of-bag trees at \code{leaveout = 0}, and
+#' over all trees for held-out rows.
 #'
 #' @param Z The data. An n by p matrix, where n is the number of observations, and p is the number of covariates.
 #' @param T The treatment variable. Is converted to a factor; unused factor levels are dropped.
 #' @param leaveout The number of observations from each treatment group to include in the test set. If 0, no data is left out and the in-sample test statistic is used. (See note below.) If an integer greater than or equal to 1, the number of observations from each treatment group to leave out. Values between 0 and 1 are converted to \code{ceiling(min(table(T))*leaveout)}. Must be smaller than the smallest treatment group.
-#' @param class.methods A character vector of the different classification methods to use. Can be "forest", "ferns", "glmnet2", "lm", "rpart", "lda", "qda", or "frf" (experimental). Default is "ferns" which is fast and handles interactions well. "rpart", "lda", and "qda" require their respective Suggests packages to be installed.
+#' @param class.methods A character vector of the different classification methods to use. Can be "forest", "ferns", "glmnet2", "lm", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well. "rpart", "lda", and "qda" require their respective Suggests packages to be installed.
 #' @param metric Which test statistic to use. Can be "rate" (classification
 #'   accuracy), "mse", "logscore", or "probability". If left \code{NULL} (the
 #'   default) the metric is auto-selected: out-of-bag backends ("forest" and
@@ -54,7 +50,7 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #' @param comb.method The method for combining p-values from the individual classifiers in order to produce an overall p-value. The default ("fisher") is recommended. The other possible option is "min" which uses the minimum p-value. Note that in both cases, the combined p-value itself is not returned; rather, the combined p-value is treated as a test statistic, which is itself then subject to permutation analysis; what is returned is the resulting p-value from this analysis. The "fisher" option computes \code{mean(log(p))}, a monotone transformation of the classical Fisher statistic; since comparison is against a permutation null rather than chi-squared, the scaling is immaterial.
 #' @param R.seed Random seed for R's set.seed (for reproducibility).
 #' @param ranger.seed Deprecated and ignored. Reproducibility is controlled by
-#'   \code{R.seed}; to fix ranger's own seed, pass
+#'   \code{R.seed}; to fix the forest's own seed, pass
 #'   \code{classifier.args = list(seed = ...)}.
 #' @param parallel Logical. If TRUE, uses mirai for parallel processing across permutations.
 #'   Results are identical to \code{parallel = FALSE} for the same \code{R.seed}. Workers run
@@ -64,26 +60,25 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #' @param progress Logical. If TRUE, displays a progress bar during permutation testing.
 #'   Defaults to \code{interactive()}.
 #' @param classifier.args Optional named list of hyperparameters forwarded to the
-#'   classifier training functions. Supported keys: \code{num.trees} (for ranger forest
-#'   and for the experimental frf forest, default 100; other \code{frf::frf} arguments
-#'   except \code{alpha} are forwarded to frf too), \code{ferns} (number of ferns for rFerns, default 500),
+#'   classifier training functions. Supported keys: \code{num.trees} (for the
+#'   forest, default 100), \code{ferns} (number of ferns for rFerns, default 500),
 #'   \code{depth} (fern depth for rFerns, default 5), \code{nfolds} (for cv.glmnet,
 #'   default 5), \code{alpha} (elastic net mixing for cv.glmnet, default 0.5),
 #'   \code{cp} (rpart complexity parameter, default 0.01), \code{minbucket}
 #'   (rpart minimum leaf size, default 7). LDA and QDA take no tunable
 #'   hyperparameters in this wrapper.
 #'   For \code{class.methods = "forest"}, any argument accepted by
-#'   \code{ranger::ranger} may additionally be supplied (e.g. \code{splitrule},
+#'   \code{roadrunner::frf} may additionally be supplied (e.g. \code{splitrule},
 #'   \code{num.random.splits}, \code{min.node.size}, \code{sample.fraction},
-#'   \code{replace}); keys not recognized by \code{ranger} are ignored for the
-#'   forest backend, and \code{formula}, \code{data}, \code{x}, \code{y},
-#'   \code{probability} and \code{num.threads} are set internally. The forest backend defaults to 100 extremely-randomized trees
-#'   (\code{splitrule = "extratrees"}, \code{num.random.splits = 1}); it
-#'   automatically falls back to \code{splitrule = "gini"} when the data contain
-#'   missing values (extratrees cannot handle \code{NA}) and the user has not set a
-#'   splitrule. \code{write.forest} is managed automatically and cannot be
-#'   overridden: it is \code{FALSE} when \code{leaveout = 0} (the out-of-bag path
-#'   stores no forest) and \code{TRUE} otherwise.
+#'   \code{replace}, \code{probability}); keys it does not recognize are ignored
+#'   for the forest backend, \code{alpha} is never forwarded to it, and
+#'   \code{formula}, \code{data}, \code{x}, \code{y} and \code{num.threads}
+#'   are set internally. The forest backend defaults to a probability forest of
+#'   100 extremely-randomized trees (\code{probability = TRUE},
+#'   \code{splitrule = "extratrees"}), which takes missing values.
+#'   \code{write.forest} and \code{oob.error} are managed automatically and
+#'   cannot be overridden: at \code{leaveout = 0} the out-of-bag path stores no
+#'   forest.
 #' @param clusters Optional vector of cluster identifiers (same length as \code{T}). When provided, permutations shuffle treatment labels at the cluster level rather than the individual level. Treatment must be constant within each cluster. Cannot be used together with \code{paired}. When \code{blocks} is also given, each cluster must lie within a single block. When clusters differ in size, the number of treated units varies across permutations; the test remains valid, but how readily it rejects then depends on how balanced the realized arm sizes are.
 #' @param blocks Optional vector of block identifiers (same length as \code{T}). When provided, permutations are restricted to within each block. Cannot be used together with \code{paired}.
 #'
@@ -134,11 +129,6 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     if ("ferns" %in% class.methods && !requireNamespace("rFerns", quietly = TRUE)) {
         stop("Package 'rFerns' is required for ferns classifier.", call. = FALSE)
     }
-    if ("forest" %in% class.methods) {
-        if (!requireNamespace("ranger", quietly = TRUE)) {
-            stop("Package 'ranger' is required for forest classifier.", call. = FALSE)
-        }
-    }
     if ("glmnet2" %in% class.methods && !requireNamespace("glmnet", quietly = TRUE)) {
         stop("Package 'glmnet' is required for glmnet2 classifier.", call. = FALSE)
     }
@@ -148,16 +138,9 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     if (any(c("lda", "qda") %in% class.methods) && !requireNamespace("MASS", quietly = TRUE)) {
         stop("Package 'MASS' is required for lda / qda classifiers.", call. = FALSE)
     }
-    if ("frf" %in% class.methods) {
-        if (!requireNamespace("frf", quietly = TRUE))
-            stop("Package 'frf' is required for the experimental frf classifier. It is a development package that is not on CRAN and must be installed separately.", call. = FALSE)
-        if (utils::packageVersion("frf") < "0.0.4")
-            stop("The experimental frf classifier needs frf 0.0.4 or later (probability forests); the installed version is ",
-                 as.character(utils::packageVersion("frf")), ".", call. = FALSE)
-    }
     if (!missing(ranger.seed))
         warning("'ranger.seed' is deprecated and has no effect; reproducibility is controlled by 'R.seed'. ",
-                "To set ranger's own seed use classifier.args = list(seed = ...).", call. = FALSE)
+                "To set the forest's own seed use classifier.args = list(seed = ...).", call. = FALSE)
     # Input validation
     if (!is.numeric(leaveout) || length(leaveout) != 1L || is.na(leaveout) || leaveout < 0)
         stop("leaveout must be a single non-negative number.", call. = FALSE)
@@ -181,7 +164,7 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
       stop("Z contains Inf or -Inf values. Remove or replace before running fastcpt().", call. = FALSE)
     }
 
-    # Convert character/Date/logical columns for rFerns/ranger (require numeric or factor)
+    # Convert character/Date/logical columns for the classifiers (numeric or factor)
     if (is.matrix(Z) && is.logical(Z)) storage.mode(Z) <- "numeric"
     if (is.data.frame(Z)) {
       for (j in seq_along(Z)) {
@@ -218,11 +201,11 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     train.methods = .gettrainmethods(class.methods, classifier.args, leaveout)
     test.methods = .gettestmethods(class.methods)
     # Auto-select the test statistic when the user leaves `metric` unset.
-    # Out-of-bag backends (forest, ferns, frf) at leaveout = 0 use the OOB
+    # Out-of-bag backends (forest, ferns) at leaveout = 0 use the OOB
     # classification accuracy "rate" (matching cpt's OOB-rate behaviour);
     # everything else defaults to the softer, recommended "probability".
     if (is.null(metric)) {
-        oob.default <- (leaveout == 0) && all(class.methods %in% c("forest", "ferns", "frf"))
+        oob.default <- (leaveout == 0) && all(class.methods %in% c("forest", "ferns"))
         metric <- if (oob.default) "rate" else "probability"
     }
     metric_name <- if (is.character(metric)) metric else "custom"
@@ -295,7 +278,7 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
             results <- mirai::mirai_map(chunk_ids, function(ids) {
                 # Load packages in worker
                 for (pkg in pkgs) require(pkg, character.only = TRUE, quietly = TRUE)
-                # Prevent ranger thread oversubscription inside workers
+                # Prevent forest thread oversubscription inside workers
                 options(fastcpt.num.threads = 1L)
                 # Daemons start with their own RNG kind; match the calling
                 # session so set.seed() below reproduces the serial streams.
@@ -533,12 +516,14 @@ function (metric)
 function (method)
 {
     if (method == "forest") {
+        # Out-of-bag class probabilities on the training rows, probabilities
+        # from all trees for held-out rows.
         rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
-            if (testistrain)
-                return(classifier$predictions)
-            if (is.null(colnames(Z)))
-                colnames(Z) <- classifier$forest$independent.variable.names
-            return(stats::predict(classifier, Z)$predictions)
+            if (testistrain && !is.null(classifier$oob.prob))
+                return(classifier$oob.prob)
+            n_threads <- getOption("fastcpt.num.threads", parallel::detectCores() - 1L)
+            stats::predict(classifier, .forest_covariates(Z, frames), type = "prob",
+                           num.threads = n_threads)$predictions
         }
     }
     else if (method == "ferns") {
@@ -615,17 +600,6 @@ function (method)
             stats::predict(classifier, newdata = .covariate_frame(Z, frames, data.frame))$posterior
         }
     }
-    else if (method == "frf") {
-        # Experimental. Out-of-bag class probabilities on the training rows,
-        # probabilities from all trees for held-out rows.
-        rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
-            if (testistrain && !is.null(classifier$oob.prob))
-                return(classifier$oob.prob)
-            n_threads <- getOption("fastcpt.num.threads", parallel::detectCores() - 1L)
-            stats::predict(classifier, .frf_covariates(Z, frames), type = "prob",
-                           num.threads = n_threads)$predictions
-        }
-    }
     else {
         stop("Unknown classification method: ", method, call. = FALSE)
     }
@@ -694,53 +668,33 @@ function (Z, T, leaveout, train.methods, test.methods, metric,
 function (method, classifier.args = list(), leaveout = 0)
 {
     if (method == "forest") {
-        ranger_keys <- names(formals(ranger::ranger))
-        user_args <- as.list(classifier.args[intersect(names(classifier.args), ranger_keys)])
-        user_args <- user_args[setdiff(names(user_args), "write.forest")]
-        user_set_splitrule <- "splitrule" %in% names(user_args)
-        forest_defaults <- list(
-            num.trees         = 100L,
-            splitrule         = "extratrees",
-            num.random.splits = 1L,
-            write.forest      = (leaveout != 0)   # OOB path (leaveout==0) needs no stored forest
-        )
-        ranger_args <- utils::modifyList(forest_defaults, user_args)
-        ranger_args <- ranger_args[setdiff(names(ranger_args),
-                          c("formula", "data", "probability", "num.threads", "x", "y"))]
-        # At leaveout = 0 only the OOB predictions are used: fit on the level
-        # codes of T, which ranger grows into the same probability forest as
-        # the factor without its per-fit factor handling. A factor is kept
-        # where ranger reads its levels: predict() on a stored forest
-        # (leaveout > 0), class.weights (checked against nlevels(y)) and
-        # respect.unordered.factors (recodes covariates by the response).
-        codes_y <- leaveout == 0 &&
-            !any(c("class.weights", "respect.unordered.factors") %in% names(user_args))
+        # `alpha` is not forwarded: classifier.args uses it for cv.glmnet's
+        # mixing parameter, and the forest's `alpha` means something else.
+        forest_keys <- setdiff(names(formals(roadrunner::frf)),
+                               c("formula", "data", "x", "y", "num.threads", "oob.error",
+                                 "write.forest", "alpha"))
+        user_args <- as.list(classifier.args[intersect(names(classifier.args), forest_keys)])
+        # A probability forest of extremely-randomized trees by default, with
+        # roadrunner's minimum node size of 10 and one random split per
+        # candidate variable. Its extratrees takes missing values.
+        forest_args <- utils::modifyList(list(num.trees = 100L, probability = TRUE,
+                                              splitrule = "extratrees"), user_args)
         rval = function(Z, T, frames = NULL) {
             n_threads <- getOption("fastcpt.num.threads", parallel::detectCores() - 1L)
-            args_i <- ranger_args
-            # ranger's extratrees splitrule cannot handle missing values; fall back to
-            # gini (NA-capable) when the data has NAs and the user did not pick a splitrule.
-            if (!user_set_splitrule && identical(args_i$splitrule, "extratrees") && anyNA(Z)) {
-                args_i$splitrule <- "gini"
-                args_i$num.random.splits <- NULL
+            fit <- do.call(roadrunner::frf, c(
+                list(x = .forest_covariates(Z, frames), y = T, num.threads = n_threads,
+                     oob.error = (leaveout == 0),
+                     write.forest = (leaveout != 0)),   # OOB path needs no stored forest
+                forest_args))
+            if (leaveout == 0) {
+                # Out-of-bag class probabilities, columns in level order. A row
+                # that was in every tree's sample has none (NA) and gets
+                # equal shares.
+                prob <- fit$probabilities
+                never <- is.na(prob[, 1])
+                if (any(never)) prob[never, ] <- 1 / ncol(prob)
+                fit$oob.prob <- prob
             }
-            if (!codes_y)
-                return(do.call(ranger::ranger, c(
-                    list(formula = T ~ ., data = .training_frame(Z, T, frames),
-                         probability = TRUE, num.threads = n_threads),
-                    args_i)))
-            # The x/y interface on the covariate data frame (the columns
-            # `T ~ .` selects, in the same order). ranger names the
-            # probability columns by the codes in order of first appearance;
-            # put them back in level order, as it does for a factor.
-            y <- as.integer(T)
-            fit <- do.call(ranger::ranger, c(
-                list(x = .covariate_frame(Z, frames, data.frame), y = y,
-                     probability = TRUE, num.threads = n_threads),
-                args_i))
-            pred <- fit$predictions[, match(seq_len(nlevels(T)), unique(y)), drop = FALSE]
-            colnames(pred) <- levels(T)
-            fit$predictions <- pred
             fit
         }
     }
@@ -818,39 +772,6 @@ function (method, classifier.args = list(), leaveout = 0)
                       prior = rep(1 / gn, gn))
         }
     }
-    else if (method == "frf") {
-        # Experimental: frf is a development package that is not on CRAN.
-        # `alpha` is not forwarded: classifier.args uses it for cv.glmnet's
-        # mixing parameter, and frf's `alpha` means something else.
-        frf_keys <- setdiff(names(formals(frf::frf)),
-                            c("formula", "data", "x", "y", "num.threads", "oob.error",
-                              "write.forest", "alpha"))
-        user_args <- as.list(classifier.args[intersect(names(classifier.args), frf_keys)])
-        # A probability forest of extremely-randomized trees by default, as
-        # the ranger backend grows; frf then uses a minimum node size of 10
-        # and one random split per candidate variable. frf's extratrees takes
-        # missing values, so there is no fallback to gini.
-        frf_args <- utils::modifyList(list(num.trees = 100L, probability = TRUE,
-                                           splitrule = "extratrees"), user_args)
-        rval = function(Z, T, frames = NULL) {
-            n_threads <- getOption("fastcpt.num.threads", parallel::detectCores() - 1L)
-            fit <- do.call(frf::frf, c(
-                list(x = .frf_covariates(Z, frames), y = T, num.threads = n_threads,
-                     oob.error = (leaveout == 0),
-                     write.forest = (leaveout != 0)),   # OOB path needs no stored forest
-                frf_args))
-            if (leaveout == 0) {
-                # Out-of-bag class probabilities, columns in level order. A row
-                # that was in every tree's sample has none (NA) and gets
-                # equal shares.
-                prob <- fit$probabilities
-                never <- is.na(prob[, 1])
-                if (any(never)) prob[never, ] <- 1 / ncol(prob)
-                fit$oob.prob <- prob
-            }
-            fit
-        }
-    }
     else {
         stop("Unknown classification method: ", method, call. = FALSE)
     }
@@ -923,11 +844,11 @@ function (trnZ, trnT, train.methods, frames = NULL)
     if (is.null(frames)) convert(Z) else frames$x
 }
 
-# Covariates for the experimental frf backend: a numeric matrix as it is
-# (frf takes missing values), anything else as the covariate data frame.
+# Covariates for the forest backend: a numeric matrix as it is (the forest
+# takes missing values), anything else as the covariate data frame.
 #' @keywords internal
 #' @noRd
-.frf_covariates <- function(Z, frames = NULL) {
+.forest_covariates <- function(Z, frames = NULL) {
     if (is.matrix(Z) && is.numeric(Z)) Z else .covariate_frame(Z, frames, data.frame)
 }
 

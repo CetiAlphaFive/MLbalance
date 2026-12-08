@@ -42,7 +42,7 @@ fastcpt(
 
 \item{leaveout}{The number of observations from each treatment group to include in the test set. If 0, no data is left out and the in-sample test statistic is used. (See note below.) If an integer greater than or equal to 1, the number of observations from each treatment group to leave out. Values between 0 and 1 are converted to \code{ceiling(min(table(T))*leaveout)}. Must be smaller than the smallest treatment group.}
 
-\item{class.methods}{A character vector of the different classification methods to use. Can be "forest", "ferns", "glmnet2", "lm", "rpart", "lda", "qda", or "frf" (experimental). Default is "ferns" which is fast and handles interactions well. "rpart", "lda", and "qda" require their respective Suggests packages to be installed.}
+\item{class.methods}{A character vector of the different classification methods to use. Can be "forest", "ferns", "glmnet2", "lm", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well. "rpart", "lda", and "qda" require their respective Suggests packages to be installed.}
 
 \item{metric}{Which test statistic to use. Can be "rate" (classification
 accuracy), "mse", "logscore", or "probability". If left \code{NULL} (the
@@ -73,7 +73,7 @@ be supplied.}
 \item{R.seed}{Random seed for R's set.seed (for reproducibility).}
 
 \item{ranger.seed}{Deprecated and ignored. Reproducibility is controlled by
-\code{R.seed}; to fix ranger's own seed, pass
+\code{R.seed}; to fix the forest's own seed, pass
 \code{classifier.args = list(seed = ...)}.}
 
 \item{parallel}{Logical. If TRUE, uses mirai for parallel processing across permutations.
@@ -87,26 +87,25 @@ Ignored (permutations run sequentially) when \code{paired = TRUE}.}
 Defaults to \code{interactive()}.}
 
 \item{classifier.args}{Optional named list of hyperparameters forwarded to the
-classifier training functions. Supported keys: \code{num.trees} (for ranger forest
-and for the experimental frf forest, default 100; other \code{frf::frf} arguments
-except \code{alpha} are forwarded to frf too), \code{ferns} (number of ferns for rFerns, default 500),
+classifier training functions. Supported keys: \code{num.trees} (for the
+forest, default 100), \code{ferns} (number of ferns for rFerns, default 500),
 \code{depth} (fern depth for rFerns, default 5), \code{nfolds} (for cv.glmnet,
 default 5), \code{alpha} (elastic net mixing for cv.glmnet, default 0.5),
 \code{cp} (rpart complexity parameter, default 0.01), \code{minbucket}
 (rpart minimum leaf size, default 7). LDA and QDA take no tunable
 hyperparameters in this wrapper.
 For \code{class.methods = "forest"}, any argument accepted by
-\code{ranger::ranger} may additionally be supplied (e.g. \code{splitrule},
+\code{roadrunner::frf} may additionally be supplied (e.g. \code{splitrule},
 \code{num.random.splits}, \code{min.node.size}, \code{sample.fraction},
-\code{replace}); keys not recognized by \code{ranger} are ignored for the
-forest backend, and \code{formula}, \code{data}, \code{x}, \code{y},
-\code{probability} and \code{num.threads} are set internally. The forest backend defaults to 100 extremely-randomized trees
-(\code{splitrule = "extratrees"}, \code{num.random.splits = 1}); it
-automatically falls back to \code{splitrule = "gini"} when the data contain
-missing values (extratrees cannot handle \code{NA}) and the user has not set a
-splitrule. \code{write.forest} is managed automatically and cannot be
-overridden: it is \code{FALSE} when \code{leaveout = 0} (the out-of-bag path
-stores no forest) and \code{TRUE} otherwise.}
+\code{replace}, \code{probability}); keys it does not recognize are ignored
+for the forest backend, \code{alpha} is never forwarded to it, and
+\code{formula}, \code{data}, \code{x}, \code{y} and \code{num.threads}
+are set internally. The forest backend defaults to a probability forest of
+100 extremely-randomized trees (\code{probability = TRUE},
+\code{splitrule = "extratrees"}), which takes missing values.
+\code{write.forest} and \code{oob.error} are managed automatically and
+cannot be overridden: at \code{leaveout = 0} the out-of-bag path stores no
+forest.}
 
 \item{x}{A fastcpt result object (for plot and print methods).}
 
@@ -135,30 +134,26 @@ Non-parametric test for equality of multivariate distributions. Trains
 classifiers to distinguish observations by treatment label; if classification
 beats chance under permutation inference, the null of equal distributions is
 rejected. Derived from the \code{cpt} package (Gagnon-Bartsch), reworked for
-speed via \code{ranger}, random ferns, regularized logit (\code{glmnet2}), and
+speed via a \pkg{roadrunner} random forest, random ferns, regularized logit (\code{glmnet2}), and
 an optional \code{mirai} parallel backend.
 
 Supported classifiers (\code{class.methods}):
 \itemize{
 \item \code{"ferns"} — random ferns (default; fast, native interactions)
-\item \code{"forest"} — ranger random forest
+\item \code{"forest"} — random forest (\code{roadrunner::frf})
 \item \code{"glmnet2"} — elastic-net logit with 2-way interactions (binary only)
 \item \code{"lm"} — linear probability model
 \item \code{"rpart"} — CART decision tree (Suggests: rpart)
 \item \code{"lda"} — linear discriminant analysis (Suggests: MASS)
 \item \code{"qda"} — quadratic discriminant analysis (Suggests: MASS)
-\item \code{"frf"} — \strong{experimental}: random forest from the
-development package \pkg{frf} (not on CRAN; must be installed separately)
 }
 
-The \code{"frf"} backend is experimental and may change or be removed.
-It grows a probability forest of 100 extremely-randomized trees
-(\code{probability = TRUE}, \code{splitrule = "extratrees"}), the same
-kind of forest as the \code{"forest"} backend, and handles missing values
-and factor covariates itself. Its class probabilities
-are leaf class proportions averaged over an observation's out-of-bag trees
-at \code{leaveout = 0}, and over all trees for held-out rows. It needs
-\pkg{frf} 0.0.4 or later.
+The \code{"forest"} backend grows a probability forest of 100
+extremely-randomized trees (\code{probability = TRUE},
+\code{splitrule = "extratrees"}) and handles missing values and factor
+covariates itself. Its class probabilities are leaf class proportions
+averaged over an observation's out-of-bag trees at \code{leaveout = 0}, and
+over all trees for held-out rows.
 }
 \examples{
 \donttest{

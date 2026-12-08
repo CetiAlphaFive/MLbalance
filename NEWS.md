@@ -1,14 +1,17 @@
 # MLbalance (development version)
 
-## Experimental
+## Fitters move to roadrunner
 
-* `fastcpt()` gains an experimental classifier, `class.methods = "frf"`, a
-  random forest from the development package frf (not on CRAN; install it
-  separately). It handles missing values and factor covariates itself, and
-  grows a probability forest of extremely-randomized trees, like the
-  `"forest"` backend, so its class probabilities are out-of-bag
-  averages of leaf class proportions. It needs frf 0.0.4 or later. The backend may
-  change or be removed.
+MLbalance is moving its model fitting to the roadrunner package. Results from
+the fitters listed here differ from earlier versions for the same seed.
+
+* `fastcpt(class.methods = "forest")` now grows its forest with
+  `roadrunner::frf()` instead of ranger: still a probability forest of 100
+  extremely-randomized trees by default. It takes missing values with that
+  split rule, so there is no longer a fallback to `splitrule = "gini"` when
+  `Z` contains `NA`. `classifier.args` forwards `roadrunner::frf()` arguments
+  (`splitrule`, `min.node.size`, `sample.fraction`, `probability`, ...);
+  ranger is no longer a dependency.
 
 ## Changes to `balance()`
 
@@ -43,7 +46,7 @@
   user are left in place, and an error raised in a worker is reported, matching
   the serial behaviour.
 * `ranger.seed` is deprecated: it never had an effect. Reproducibility is
-  controlled by `R.seed`; ranger's own seed can be set with
+  controlled by `R.seed`; the forest's own seed can be set with
   `classifier.args = list(seed = ...)`.
 * `leaveout` must now be smaller than the smallest treatment group.
 * The default `"ferns"` classifier now works with `leaveout > 0` when `Z` is a

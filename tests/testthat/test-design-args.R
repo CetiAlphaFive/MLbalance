@@ -284,13 +284,21 @@ test_that("perm.N and single-valued T give clear errors", {
 test_that("an NA p-value comes with a warning", {
   d <- design()
   W <- rep(c(0, 1), each = d$n / 2)
-  # two trees leave some units without an out-of-bag prediction
+  # one fern leaves some units without an out-of-bag prediction
   expect_warning(
-    res <- fastcpt(d$Z, W, class.methods = "forest", perm.N = 10, progress = FALSE,
-                   classifier.args = list(num.trees = 2)),
+    res <- fastcpt(d$Z, W, class.methods = "ferns", perm.N = 10, progress = FALSE,
+                   classifier.args = list(ferns = 1)),
     "p-value is NA"
   )
   expect_true(is.na(res$pval))
+})
+
+test_that("the forest gives units without an out-of-bag tree equal shares", {
+  d <- design()
+  W <- rep(c(0, 1), each = d$n / 2)
+  res <- fastcpt(d$Z, W, class.methods = "forest", perm.N = 10, progress = FALSE,
+                 classifier.args = list(num.trees = 2))
+  expect_false(is.na(res$pval))
 })
 
 test_that("test statistics are named when several classifiers are used", {

@@ -6,7 +6,7 @@ OUTDIR <- ifelse(length(commandArgs(TRUE))>=1, commandArgs(TRUE)[1], "/tmp/fores
 dir.create(OUTDIR, showWarnings=FALSE, recursive=TRUE)
 PLOG <- file.path(OUTDIR,"progress.log"); cat("", file=PLOG)
 devtools::load_all(".", quiet=TRUE)            # Phase-1 fastcpt (classifier.args passthrough)
-options(fastcpt.num.threads=1L)                # outer-parallel; ranger single-thread
+options(fastcpt.num.threads=1L)                # outer-parallel; forest single-thread
 expit <- function(z) 1/(1+exp(-z))
 
 generate_data <- function(scenario,n,p,rho,delta,seed){
