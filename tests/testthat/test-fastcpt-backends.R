@@ -4,7 +4,6 @@
 # package CLAUDE.md test-speed guidance.
 
 test_that("fastcpt runs with rpart backend", {
-  skip_if_not_installed("rpart")
   set.seed(1995)
   n <- 200; p <- 5
   Z <- matrix(rnorm(n * p), n, p)
@@ -50,7 +49,6 @@ test_that("fastcpt runs with qda backend", {
 })
 
 test_that("fastcpt rpart detects real signal", {
-  skip_if_not_installed("rpart")
   set.seed(1995)
   n <- 200; p <- 4
   W <- rep(c(1, 2), each = n / 2)

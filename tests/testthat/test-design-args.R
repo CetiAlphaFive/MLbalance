@@ -268,7 +268,6 @@ test_that("a covariate named T does not collide with the treatment", {
   Zdf <- data.frame(T = d$Z[, 1] + W, x = d$Z[, 2])
   res <- fastcpt(Zdf, W, leaveout = 0.2, leaveout.N = 3, perm.N = 10, progress = FALSE)
   expect_false(is.na(res$pval))
-  skip_if_not_installed("rpart")
   expect_false(is.na(fastcpt(Zdf, W, class.methods = "rpart", perm.N = 10, progress = FALSE)$pval))
 })
 

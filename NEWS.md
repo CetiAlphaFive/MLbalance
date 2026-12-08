@@ -43,6 +43,13 @@ the fitters listed here differ from earlier versions for the same seed.
   change later permutations or leave-out splits, and roadrunner does not;
   and missing values in `Z` are now median-imputed with a warning, where
   these classifiers used to give an `NA` p-value. MASS is no longer needed.
+* `class.methods = "rpart"` now grows its tree with `roadrunner::cart()`
+  instead of rpart, with the same controls (`cp`, `minbucket`). On complete
+  data it grows the same tree, so the test statistic is unchanged; the
+  permutations differ for a given seed, because rpart's built-in
+  cross-validation drew from the random number stream. Missing values are
+  now imputed (median, or most frequent level) with a warning; rpart used
+  surrogate splits. rpart is no longer needed.
 
 ## Changes to `balance()`
 

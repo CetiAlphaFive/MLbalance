@@ -18,7 +18,7 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #'   \item \code{"glmnet2"} — elastic-net logit with 2-way interactions
 #'     (\code{roadrunner::enet}, penalty chosen by cross-validation; binary only)
 #'   \item \code{"lm"} — linear probability model
-#'   \item \code{"rpart"} — CART decision tree (Suggests: rpart)
+#'   \item \code{"rpart"} — CART decision tree (\code{roadrunner::cart})
 #'   \item \code{"lda"} — linear discriminant analysis (\code{roadrunner::lda})
 #'   \item \code{"qda"} — quadratic discriminant analysis (\code{roadrunner::qda})
 #' }
@@ -33,7 +33,7 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #' @param Z The data. An n by p matrix, where n is the number of observations, and p is the number of covariates.
 #' @param T The treatment variable. Is converted to a factor; unused factor levels are dropped.
 #' @param leaveout The number of observations from each treatment group to include in the test set. If 0, no data is left out and the in-sample test statistic is used. (See note below.) If an integer greater than or equal to 1, the number of observations from each treatment group to leave out. Values between 0 and 1 are converted to \code{ceiling(min(table(T))*leaveout)}. Must be smaller than the smallest treatment group.
-#' @param class.methods A character vector of the different classification methods to use. Can be "forest", "ferns", "glmnet2", "lm", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well. "rpart" requires the \pkg{rpart} package to be installed.
+#' @param class.methods A character vector of the different classification methods to use. Can be "forest", "ferns", "glmnet2", "lm", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well.
 #' @param metric Which test statistic to use. Can be "rate" (classification
 #'   accuracy), "mse", "logscore", or "probability". If left \code{NULL} (the
 #'   default) the metric is auto-selected: out-of-bag backends ("forest" and
@@ -65,8 +65,8 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #'   forest, default 100), \code{ferns} (number of ferns for rFerns, default 500),
 #'   \code{depth} (fern depth for rFerns, default 5), \code{nfolds} (cross-validation folds for the
 #'   elastic net, default 5), \code{alpha} (elastic net mixing, default 0.5),
-#'   \code{cp} (rpart complexity parameter, default 0.01), \code{minbucket}
-#'   (rpart minimum leaf size, default 7). LDA and QDA take no tunable
+#'   \code{cp} (complexity parameter of the decision tree, default 0.01),
+#'   \code{minbucket} (its minimum leaf size, default 7). LDA and QDA take no tunable
 #'   hyperparameters in this wrapper.
 #'   For \code{class.methods = "forest"}, any argument accepted by
 #'   \code{roadrunner::frf} may additionally be supplied (e.g. \code{splitrule},
@@ -129,9 +129,6 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     }
     if ("ferns" %in% class.methods && !requireNamespace("rFerns", quietly = TRUE)) {
         stop("Package 'rFerns' is required for ferns classifier.", call. = FALSE)
-    }
-    if ("rpart" %in% class.methods && !requireNamespace("rpart", quietly = TRUE)) {
-        stop("Package 'rpart' is required for rpart classifier.", call. = FALSE)
     }
     if (!missing(ranger.seed))
         warning("'ranger.seed' is deprecated and has no effect; reproducibility is controlled by 'R.seed'. ",
@@ -576,7 +573,7 @@ function (method)
     }
     else if (method == "rpart") {
         rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
-            # rpart predict with type = "prob" returns matrix in factor-level order
+            # class probabilities, columns in factor-level order
             stats::predict(classifier, newdata = .covariate_frame(Z, frames, data.frame), type = "prob")
         }
     }
@@ -743,9 +740,10 @@ function (method, classifier.args = list(), leaveout = 0)
         cp_val    <- if (!is.null(classifier.args$cp)) classifier.args$cp else 0.01
         minbucket <- if (!is.null(classifier.args$minbucket)) classifier.args$minbucket else 7L
         rval = function(Z, T, frames = NULL) {
-            rpart::rpart(T ~ ., data = .training_frame(Z, T, frames),
-                         method = "class",
-                         control = rpart::rpart.control(cp = cp_val, minbucket = minbucket))
+            # As in rpart, the minimum node size to split is three times
+            # minbucket. One thread: the fits are small.
+            roadrunner::cart(T ~ ., data = .training_frame(Z, T, frames),
+                             cp = cp_val, minbucket = minbucket, nthreads = 1L)
         }
     }
     else if (method == "lda") {

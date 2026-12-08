@@ -51,7 +51,7 @@ testthat 3, nine files under `tests/testthat/` (entry point `tests/testthat.R` �
 
 Three-layer design, each layer an S3 class:
 
-1. **`fastcpt(Z, T, ...)`** (`R/fastcpt.R`) — The permutation test engine. Trains classifiers (ferns, roadrunner forest, elastic net, linear probability, rpart, LDA, or QDA) on real treatment labels, then on `perm.N` permuted labels to build a null distribution. Returns p-value, test statistic, and null distribution. Supports `parallel = TRUE` via `mirai`. S3 methods in `R/fastcpt.plot.R`. The three new backends (rpart, lda, qda) are gated by Suggests + `requireNamespace`.
+1. **`fastcpt(Z, T, ...)`** (`R/fastcpt.R`) — The permutation test engine. Trains classifiers (ferns, roadrunner forest, elastic net, linear probability, rpart, LDA, or QDA) on real treatment labels, then on `perm.N` permuted labels to build a null distribution. Returns p-value, test statistic, and null distribution. Supports `parallel = TRUE` via `mirai`. S3 methods in `R/fastcpt.plot.R`.
 
 2. **`balance(Y, W, X, ...)`** (`R/balance.R`) — The main user-facing function. Calls `fastcpt()` for the balance test, then for ATE estimation: DiM via `estimatr::difference_in_means` (clusters/blocks aware), and IPW / outcome-adjusted / AIPW via three separate causal forest fits (`.causal_forest()`, the frf engine copy) + `.average_treatment_effect(target.sample = "all")` (propensity: `roadrunner::boosted_regression_frf`, or with `blocks` the within-block treated share plus a `roadrunner::frf` regression forest for deviations; outcome: `roadrunner::boosted_regression_frf`). Handles multi-arm treatments via pairwise comparisons against a control level, with a joint K-class CPT. Detects extreme propensity scores and provides overlap-weighted (OW) fallback estimates. Returns S3 class "balance" with print/summary/plot methods.
 
@@ -80,9 +80,9 @@ Three-layer design, each layer an S3 class:
 ## Dependencies
 
 **Imports**: estimatr, rFerns, roadrunner
-**Suggests**: distributional, ggdist, ggplot2, patchwork, mirai, rpart, knitr, rmarkdown, tibble, withr, testthat
+**Suggests**: distributional, ggdist, ggplot2, patchwork, mirai, knitr, rmarkdown, tibble, withr, testthat
 
-**Fitters are moving to roadrunner** (Jack's instruction, 2026-12-08: no grf, no other fitter packages). Done: forest classifier, boosted/regression forests for propensity and outcome models, `vip()`. Also done: `glmnet2` (`roadrunner::enet`), `lda`/`qda` (`roadrunner::lda`, `roadrunner::qda`). Still on their old packages until roadrunner ships replacements: ferns (rFerns) and `rpart`.
+**Fitters are moving to roadrunner** (Jack's instruction, 2026-12-08: no grf, no other fitter packages). Done: forest classifier, boosted/regression forests for propensity and outcome models, `vip()`. Also done: `glmnet2` (`roadrunner::enet`), `lda`/`qda` (`roadrunner::lda`, `roadrunner::qda`). `rpart` (`roadrunner::cart`; the method keeps its name). Still on its old package until roadrunner ships a replacement: ferns (rFerns).
 
 **Causal forest**: MLbalance carries its own copy of the frf forest engine (C++ in `src/`, R in the generated `R/frf_engine.R`, private environment `.frf`; wrappers in `R/causal.R`). Never edit those files: re-sync with `dev/frf-engine/sync.R` (see `dev/frf-engine/README.md`). The copy lives in `.frf` so that its methods for class `frf` cannot intercept roadrunner's forests. `devtools::load_all()` compiles it.
 

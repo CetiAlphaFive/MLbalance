@@ -20,7 +20,6 @@ Suggests:
     ggplot2,
     patchwork,
     mirai,
-    rpart,
     knitr,
     rmarkdown,
     tibble,
