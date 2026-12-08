@@ -17,7 +17,10 @@ the fitters listed here differ from earlier versions for the same seed.
   block-design propensity model) instead of grf's boosted and regression
   forests. Propensity scores and the IPW, outcome-adjusted and AIPW estimates
   move slightly. Small samples that grf rejected with an "honesty fraction"
-  error (for example 10 units per arm) are now fitted.
+  error (for example 10 units per arm) are now fitted, so `balance()` no
+  longer stops with "Sample too small or too imbalanced"; with very few
+  units the adjusted estimates can be unstable, and the existing warnings
+  about extreme propensity scores apply.
 * `vip()` takes a forest fitted by `roadrunner::frf(honesty = TRUE)`, such as
   `random_check()$prop.model.real$forests[[1]]`; it no longer takes grf
   forests. MLbalance no longer attaches grf's namespace.
@@ -50,6 +53,15 @@ the fitters listed here differ from earlier versions for the same seed.
   cross-validation drew from the random number stream. Missing values are
   now imputed (median, or most frequent level) with a warning; rpart used
   surrogate splits. rpart is no longer needed.
+* The default classifier, `class.methods = "ferns"`, now grows its random
+  ferns with `roadrunner::ferns()` instead of rFerns: the same algorithm and
+  score scale (500 ferns of depth 5 by default, out-of-bag scores), with a
+  different random number stream, so p-values differ for a given seed.
+  Missing values now follow a stated rule (a missing value fails every split
+  test; rFerns left them undefined), and the fit uses the threads given by
+  `options(fastcpt.num.threads)`. rFerns is no longer a dependency.
+* With these changes roadrunner is MLbalance's only fitter dependency;
+  `Imports` is now estimatr and roadrunner.
 
 ## Changes to `balance()`
 

@@ -79,10 +79,10 @@ Three-layer design, each layer an S3 class:
 
 ## Dependencies
 
-**Imports**: estimatr, rFerns, roadrunner
+**Imports**: estimatr, roadrunner
 **Suggests**: distributional, ggdist, ggplot2, patchwork, mirai, knitr, rmarkdown, tibble, withr, testthat
 
-**Fitters are moving to roadrunner** (Jack's instruction, 2026-12-08: no grf, no other fitter packages). Done: forest classifier, boosted/regression forests for propensity and outcome models, `vip()`. Also done: `glmnet2` (`roadrunner::enet`), `lda`/`qda` (`roadrunner::lda`, `roadrunner::qda`). `rpart` (`roadrunner::cart`; the method keeps its name). Still on its old package until roadrunner ships a replacement: ferns (rFerns).
+**All fitters come from roadrunner** (Jack's instruction, 2026-12-08: no grf, no other fitter packages): ferns (`roadrunner::ferns`), forest (`roadrunner::frf`), `glmnet2` (`roadrunner::enet`), `rpart` (`roadrunner::cart`; the method keeps its name), `lda`/`qda`, boosted/regression forests for propensity and outcome models, `vip()`. `lm` is base R. Results differ from the grf/ranger/rFerns/glmnet/rpart versions for a given seed.
 
 **Causal forest**: MLbalance carries its own copy of the frf forest engine (C++ in `src/`, R in the generated `R/frf_engine.R`, private environment `.frf`; wrappers in `R/causal.R`). Never edit those files: re-sync with `dev/frf-engine/sync.R` (see `dev/frf-engine/README.md`). The copy lives in `.frf` so that its methods for class `frf` cannot intercept roadrunner's forests. `devtools::load_all()` compiles it.
 

@@ -80,7 +80,7 @@ weights at 100. A warning is issued when any score is moved.}
 For example, \code{fastcpt.args = list(parallel = TRUE, leaveout = 0.2)}.
 You can also pass classifier-specific hyperparameters through this list, e.g.,
 \code{fastcpt.args = list(classifier.args = list(num.trees = 1000))} for the forest,
-\code{list(classifier.args = list(ferns = 1000))} for rFerns, or
+\code{list(classifier.args = list(ferns = 1000))} for the ferns, or
 \code{list(classifier.args = list(nfolds = 10))} for the elastic net.
 You can also use this to run an ensemble of classifiers:
 \code{fastcpt.args = list(class.methods = c("ferns", "forest"))}.

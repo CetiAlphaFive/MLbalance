@@ -13,7 +13,8 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #'
 #' Supported classifiers (\code{class.methods}):
 #' \itemize{
-#'   \item \code{"ferns"} — random ferns (default; fast, native interactions)
+#'   \item \code{"ferns"} — random ferns (\code{roadrunner::ferns}; default,
+#'     fast, native interactions)
 #'   \item \code{"forest"} — random forest (\code{roadrunner::frf})
 #'   \item \code{"glmnet2"} — elastic-net logit with 2-way interactions
 #'     (\code{roadrunner::enet}, penalty chosen by cross-validation; binary only)
@@ -62,8 +63,8 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #'   Defaults to \code{interactive()}.
 #' @param classifier.args Optional named list of hyperparameters forwarded to the
 #'   classifier training functions. Supported keys: \code{num.trees} (for the
-#'   forest, default 100), \code{ferns} (number of ferns for rFerns, default 500),
-#'   \code{depth} (fern depth for rFerns, default 5), \code{nfolds} (cross-validation folds for the
+#'   forest, default 100), \code{ferns} (number of ferns, default 500),
+#'   \code{depth} (fern depth, default 5), \code{nfolds} (cross-validation folds for the
 #'   elastic net, default 5), \code{alpha} (elastic net mixing, default 0.5),
 #'   \code{cp} (complexity parameter of the decision tree, default 0.01),
 #'   \code{minbucket} (its minimum leaf size, default 7). LDA and QDA take no tunable
@@ -127,9 +128,6 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     if (parallel && !requireNamespace("mirai", quietly = TRUE)) {
         stop("Package 'mirai' is required for parallel processing.", call. = FALSE)
     }
-    if ("ferns" %in% class.methods && !requireNamespace("rFerns", quietly = TRUE)) {
-        stop("Package 'rFerns' is required for ferns classifier.", call. = FALSE)
-    }
     if (!missing(ranger.seed))
         warning("'ranger.seed' is deprecated and has no effect; reproducibility is controlled by 'R.seed'. ",
                 "To set the forest's own seed use classifier.args = list(seed = ...).", call. = FALSE)
@@ -171,12 +169,12 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     if ("T" %in% colnames(Z))
         colnames(Z)[colnames(Z) == "T"] <- make.unique(c(colnames(Z), "T.covariate"))[ncol(Z) + 1L]
 
-    # rFerns hard limit: unordered factors with >30 levels
+    # The ferns' limit: unordered factors with at most 30 levels
     if ("ferns" %in% class.methods && is.data.frame(Z)) {
       high_card <- vapply(Z, function(x) is.factor(x) && !is.ordered(x) && nlevels(x) > 30, logical(1))
       if (any(high_card)) {
         stop(sprintf(
-          "rFerns requires unordered factors with <= 30 levels. Offending covariate(s): %s. Collapse levels, convert to ordered factor, or use class.method = 'forest'.",
+          "The ferns classifier takes unordered factors with <= 30 levels. Offending covariate(s): %s. Collapse levels, convert to ordered factor, or use class.method = 'forest'.",
           paste(names(Z)[high_card], collapse = ", ")), call. = FALSE)
       }
     }
@@ -693,11 +691,10 @@ function (method, classifier.args = list(), leaveout = 0)
         n_ferns <- if (!is.null(classifier.args$ferns)) classifier.args$ferns else 500L
         fern_depth <- if (!is.null(classifier.args$depth)) classifier.args$depth else 5L
         rval = function(Z, T, frames = NULL) {
-            # rFerns' x/y interface on the covariate frame: its formula
-            # method would rebuild this same frame and response from
-            # data.frame(T = T, Z).
-            return(rFerns::rFerns(x = .covariate_frame(Z, frames, data.frame), y = T,
-                                  importance = "none", ferns = n_ferns, depth = fern_depth))
+            n_threads <- getOption("fastcpt.num.threads", parallel::detectCores() - 1L)
+            return(roadrunner::ferns(x = .covariate_frame(Z, frames, data.frame), y = T,
+                                     ferns = n_ferns, depth = fern_depth,
+                                     nthreads = n_threads))
         }
     }
     else if (method == "glmnet2") {
@@ -853,9 +850,9 @@ function (trnZ, trnT, train.methods, frames = NULL)
 #' @noRd
 .softmax <- function(fern.fit, newdata = NULL){
     if (is.null(newdata)) {
-        S <- stats::predict(fern.fit, scores = TRUE)
+        S <- stats::predict(fern.fit, type = "scores")
     } else {
-        S <- stats::predict(fern.fit, data.frame(newdata), scores = TRUE)
+        S <- stats::predict(fern.fit, data.frame(newdata), type = "scores")
     }
     # Work on the scores as a matrix: the same subtraction, exp, row sum and
     # division as on the data frame, without its per-column Ops methods.

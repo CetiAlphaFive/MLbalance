@@ -11,7 +11,6 @@ License: GPL-3 + file LICENSE
 Depends: R (>= 4.1.0)
 Imports:
     estimatr,
-    rFerns,
     roadrunner (>= 0.0.0.9072)
 SystemRequirements: C++17
 Suggests:

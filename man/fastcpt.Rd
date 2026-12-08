@@ -88,8 +88,8 @@ Defaults to \code{interactive()}.}
 
 \item{classifier.args}{Optional named list of hyperparameters forwarded to the
 classifier training functions. Supported keys: \code{num.trees} (for the
-forest, default 100), \code{ferns} (number of ferns for rFerns, default 500),
-\code{depth} (fern depth for rFerns, default 5), \code{nfolds} (cross-validation folds for the
+forest, default 100), \code{ferns} (number of ferns, default 500),
+\code{depth} (fern depth, default 5), \code{nfolds} (cross-validation folds for the
 elastic net, default 5), \code{alpha} (elastic net mixing, default 0.5),
 \code{cp} (complexity parameter of the decision tree, default 0.01),
 \code{minbucket} (its minimum leaf size, default 7). LDA and QDA take no tunable
@@ -139,7 +139,8 @@ an optional \code{mirai} parallel backend.
 
 Supported classifiers (\code{class.methods}):
 \itemize{
-\item \code{"ferns"} — random ferns (default; fast, native interactions)
+\item \code{"ferns"} — random ferns (\code{roadrunner::ferns}; default,
+fast, native interactions)
 \item \code{"forest"} — random forest (\code{roadrunner::frf})
 \item \code{"glmnet2"} — elastic-net logit with 2-way interactions
 (\code{roadrunner::enet}, penalty chosen by cross-validation; binary only)

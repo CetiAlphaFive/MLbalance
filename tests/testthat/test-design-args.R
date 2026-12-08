@@ -234,6 +234,9 @@ test_that("parallel = TRUE leaves the user's mirai daemons in place", {
   skip_on_cran()
   skip_if_not_installed("mirai")
   skip_if(isTRUE(parallel::detectCores() < 3), "needs at least 3 cores")
+  # Workers load the installed package, which under devtools::test() may not be
+  # the code being tested.
+  skip_if_not(testthat::is_checking(), "only meaningful against the installed package")
   d <- design()
   W <- rep(c(0, 1), each = d$n / 2)
   mirai::daemons(1)
