@@ -10,7 +10,6 @@ fallback_data <- function(n = 120) {
 }
 
 test_that("lda gives the same result for a matrix and the same columns as a data frame", {
-  skip_if_not_installed("MASS")
   d <- fallback_data()
   from_matrix <- fastcpt(d$Z, d$W, class.methods = "lda", perm.N = 30, progress = FALSE)
   from_frame <- fastcpt(as.data.frame(d$Z), d$W, class.methods = "lda", perm.N = 30,
@@ -20,7 +19,6 @@ test_that("lda gives the same result for a matrix and the same columns as a data
 })
 
 test_that("lda runs on a data frame with a factor column", {
-  skip_if_not_installed("MASS")
   d <- fallback_data()
   res <- fastcpt(d$Zdf, d$W, class.methods = "lda", perm.N = 30, progress = FALSE)
   expect_s3_class(res, "fastcpt")

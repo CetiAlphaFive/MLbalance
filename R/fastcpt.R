@@ -15,11 +15,12 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #' \itemize{
 #'   \item \code{"ferns"} — random ferns (default; fast, native interactions)
 #'   \item \code{"forest"} — random forest (\code{roadrunner::frf})
-#'   \item \code{"glmnet2"} — elastic-net logit with 2-way interactions (binary only)
+#'   \item \code{"glmnet2"} — elastic-net logit with 2-way interactions
+#'     (\code{roadrunner::enet}, penalty chosen by cross-validation; binary only)
 #'   \item \code{"lm"} — linear probability model
 #'   \item \code{"rpart"} — CART decision tree (Suggests: rpart)
-#'   \item \code{"lda"} — linear discriminant analysis (Suggests: MASS)
-#'   \item \code{"qda"} — quadratic discriminant analysis (Suggests: MASS)
+#'   \item \code{"lda"} — linear discriminant analysis (\code{roadrunner::lda})
+#'   \item \code{"qda"} — quadratic discriminant analysis (\code{roadrunner::qda})
 #' }
 #'
 #' The \code{"forest"} backend grows a probability forest of 100
@@ -32,7 +33,7 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #' @param Z The data. An n by p matrix, where n is the number of observations, and p is the number of covariates.
 #' @param T The treatment variable. Is converted to a factor; unused factor levels are dropped.
 #' @param leaveout The number of observations from each treatment group to include in the test set. If 0, no data is left out and the in-sample test statistic is used. (See note below.) If an integer greater than or equal to 1, the number of observations from each treatment group to leave out. Values between 0 and 1 are converted to \code{ceiling(min(table(T))*leaveout)}. Must be smaller than the smallest treatment group.
-#' @param class.methods A character vector of the different classification methods to use. Can be "forest", "ferns", "glmnet2", "lm", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well. "rpart", "lda", and "qda" require their respective Suggests packages to be installed.
+#' @param class.methods A character vector of the different classification methods to use. Can be "forest", "ferns", "glmnet2", "lm", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well. "rpart" requires the \pkg{rpart} package to be installed.
 #' @param metric Which test statistic to use. Can be "rate" (classification
 #'   accuracy), "mse", "logscore", or "probability". If left \code{NULL} (the
 #'   default) the metric is auto-selected: out-of-bag backends ("forest" and
@@ -62,8 +63,8 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #' @param classifier.args Optional named list of hyperparameters forwarded to the
 #'   classifier training functions. Supported keys: \code{num.trees} (for the
 #'   forest, default 100), \code{ferns} (number of ferns for rFerns, default 500),
-#'   \code{depth} (fern depth for rFerns, default 5), \code{nfolds} (for cv.glmnet,
-#'   default 5), \code{alpha} (elastic net mixing for cv.glmnet, default 0.5),
+#'   \code{depth} (fern depth for rFerns, default 5), \code{nfolds} (cross-validation folds for the
+#'   elastic net, default 5), \code{alpha} (elastic net mixing, default 0.5),
 #'   \code{cp} (rpart complexity parameter, default 0.01), \code{minbucket}
 #'   (rpart minimum leaf size, default 7). LDA and QDA take no tunable
 #'   hyperparameters in this wrapper.
@@ -129,14 +130,8 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     if ("ferns" %in% class.methods && !requireNamespace("rFerns", quietly = TRUE)) {
         stop("Package 'rFerns' is required for ferns classifier.", call. = FALSE)
     }
-    if ("glmnet2" %in% class.methods && !requireNamespace("glmnet", quietly = TRUE)) {
-        stop("Package 'glmnet' is required for glmnet2 classifier.", call. = FALSE)
-    }
     if ("rpart" %in% class.methods && !requireNamespace("rpart", quietly = TRUE)) {
         stop("Package 'rpart' is required for rpart classifier.", call. = FALSE)
-    }
-    if (any(c("lda", "qda") %in% class.methods) && !requireNamespace("MASS", quietly = TRUE)) {
-        stop("Package 'MASS' is required for lda / qda classifiers.", call. = FALSE)
     }
     if (!missing(ranger.seed))
         warning("'ranger.seed' is deprecated and has no effect; reproducibility is controlled by 'R.seed'. ",
@@ -545,8 +540,7 @@ function (method)
             }
             X <- X[, classifier$cols, drop = FALSE]
 
-            p1 <- as.numeric(stats::predict(classifier$fit, newx = X,
-                                             s = "lambda.min",
+            p1 <- as.numeric(stats::predict(classifier$fit, X, s = "lambda.min",
                                              type = "response"))
             cbind(1 - p1, p1)
         }
@@ -588,16 +582,16 @@ function (method)
     }
     else if (method == "lda") {
         rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
-            # cpt-style: predict$posterior is K-column probability matrix in level order
-            # A fit without terms was made on the matrix Z itself.
-            if (is.null(classifier$terms))
-                return(stats::predict(classifier, newdata = Z)$posterior)
-            stats::predict(classifier, newdata = .covariate_frame(Z, frames, data.frame))$posterior
+            # predict() returns the K-column posterior matrix in level order.
+            # A fit made on the matrix Z itself takes a matrix.
+            if (isTRUE(classifier$fastcpt.matrix))
+                return(stats::predict(classifier, Z))
+            stats::predict(classifier, .covariate_frame(Z, frames, data.frame))
         }
     }
     else if (method == "qda") {
         rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
-            stats::predict(classifier, newdata = .covariate_frame(Z, frames, data.frame))$posterior
+            stats::predict(classifier, .covariate_frame(Z, frames, data.frame))
         }
     }
     else {
@@ -668,7 +662,7 @@ function (Z, T, leaveout, train.methods, test.methods, metric,
 function (method, classifier.args = list(), leaveout = 0)
 {
     if (method == "forest") {
-        # `alpha` is not forwarded: classifier.args uses it for cv.glmnet's
+        # `alpha` is not forwarded: classifier.args uses it for the elastic net's
         # mixing parameter, and the forest's `alpha` means something else.
         forest_keys <- setdiff(names(formals(roadrunner::frf)),
                                c("formula", "data", "x", "y", "num.threads", "oob.error",
@@ -717,8 +711,11 @@ function (method, classifier.args = list(), leaveout = 0)
                 stop("glmnet2 supports binary T only.")
             X <- stats::model.matrix(~.^2, data = .covariate_frame(Z, frames, as.data.frame))[, -1, drop = FALSE]
             y <- as.integer(T) - 1L
-            fit <- glmnet::cv.glmnet(x = X, y = y, family = "binomial",
-                                      alpha = en_alpha, nfolds = n_folds)
+            # Folds are drawn from R's random number stream, so R.seed
+            # reproduces them. One thread: the fits are small, and fastcpt()
+            # may already be running permutations in parallel.
+            fit <- roadrunner::enet(x = X, y = y, alpha = en_alpha, nfolds = n_folds,
+                                    nthreads = 1L)
             list(fit = fit, cols = colnames(X))
         }
     }
@@ -754,22 +751,24 @@ function (method, classifier.args = list(), leaveout = 0)
     else if (method == "lda") {
         rval = function(Z, T, frames = NULL) {
             gn <- length(levels(T))
-            # A double matrix without NA is the matrix the formula method would
-            # build from it: fit on it directly and skip the model frame. Data
-            # frames (factor columns) and NA (dropped by na.omit) keep the
-            # formula path.
-            if (.is_plain_matrix(Z))
-                return(MASS::lda(Z, grouping = T, prior = rep(1 / gn, gn),
-                                 tol = 1e-05))
-            MASS::lda(T ~ ., data = .training_frame(Z, T, frames),
-                      prior = rep(1 / gn, gn), tol = 1e-05)
+            # A double matrix without NA goes in as it is; data frames
+            # (factor columns) and NA take the formula method, which builds
+            # the model matrix and applies roadrunner's rule for NA.
+            if (.is_plain_matrix(Z)) {
+                fit <- roadrunner::lda(x = Z, y = T, prior = rep(1 / gn, gn),
+                                       tol = 1e-05, nthreads = 1L)
+                fit$fastcpt.matrix <- TRUE
+                return(fit)
+            }
+            roadrunner::lda(T ~ ., data = .training_frame(Z, T, frames),
+                            prior = rep(1 / gn, gn), tol = 1e-05, nthreads = 1L)
         }
     }
     else if (method == "qda") {
         rval = function(Z, T, frames = NULL) {
             gn <- length(levels(T))
-            MASS::qda(T ~ ., data = .training_frame(Z, T, frames),
-                      prior = rep(1 / gn, gn))
+            roadrunner::qda(T ~ ., data = .training_frame(Z, T, frames),
+                            prior = rep(1 / gn, gn), nthreads = 1L)
         }
     }
     else {

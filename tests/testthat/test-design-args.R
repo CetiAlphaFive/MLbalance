@@ -156,7 +156,6 @@ test_that("lm backend is unaffected by a covariate named y", {
 test_that("parallel = TRUE surfaces worker errors", {
   skip_on_cran()
   skip_if_not_installed("mirai")
-  skip_if_not_installed("MASS")
   skip_if(isTRUE(parallel::detectCores() < 3), "needs at least 3 cores")
   set.seed(1995)
   # qda fails when a permutation leaves a rare dummy constant within a group

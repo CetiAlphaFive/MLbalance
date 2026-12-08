@@ -89,7 +89,6 @@ summary.fastcpt <- function(object, ...) {
     "ferns" = "Random Ferns",
     "forest" = "Random Forest",
     "glmnet2" = "Elastic Net (2-way)",
-    "glmnet" = "Elastic Net (glmnet)",
     "lm" = "Linear Probability Model",
     "rpart" = "Decision Tree (rpart)",
     "lda" = "Linear Discriminant Analysis",

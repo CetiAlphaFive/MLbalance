@@ -12,7 +12,7 @@ Depends: R (>= 4.1.0)
 Imports:
     estimatr,
     rFerns,
-    roadrunner (>= 0.0.0.9071)
+    roadrunner (>= 0.0.0.9072)
 SystemRequirements: C++17
 Suggests:
     distributional,
@@ -20,9 +20,7 @@ Suggests:
     ggplot2,
     patchwork,
     mirai,
-    glmnet,
     rpart,
-    MASS,
     knitr,
     rmarkdown,
     tibble,

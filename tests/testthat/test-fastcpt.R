@@ -167,7 +167,6 @@ test_that("fastcpt works with forest classifier", {
 })
 
 test_that("fastcpt works with glmnet2 classifier", {
-  skip_if_not_installed("glmnet")
   set.seed(1995)
   n <- 200
   p <- 5

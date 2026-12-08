@@ -42,7 +42,7 @@ fastcpt(
 
 \item{leaveout}{The number of observations from each treatment group to include in the test set. If 0, no data is left out and the in-sample test statistic is used. (See note below.) If an integer greater than or equal to 1, the number of observations from each treatment group to leave out. Values between 0 and 1 are converted to \code{ceiling(min(table(T))*leaveout)}. Must be smaller than the smallest treatment group.}
 
-\item{class.methods}{A character vector of the different classification methods to use. Can be "forest", "ferns", "glmnet2", "lm", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well. "rpart", "lda", and "qda" require their respective Suggests packages to be installed.}
+\item{class.methods}{A character vector of the different classification methods to use. Can be "forest", "ferns", "glmnet2", "lm", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well. "rpart" requires the \pkg{rpart} package to be installed.}
 
 \item{metric}{Which test statistic to use. Can be "rate" (classification
 accuracy), "mse", "logscore", or "probability". If left \code{NULL} (the
@@ -89,8 +89,8 @@ Defaults to \code{interactive()}.}
 \item{classifier.args}{Optional named list of hyperparameters forwarded to the
 classifier training functions. Supported keys: \code{num.trees} (for the
 forest, default 100), \code{ferns} (number of ferns for rFerns, default 500),
-\code{depth} (fern depth for rFerns, default 5), \code{nfolds} (for cv.glmnet,
-default 5), \code{alpha} (elastic net mixing for cv.glmnet, default 0.5),
+\code{depth} (fern depth for rFerns, default 5), \code{nfolds} (cross-validation folds for the
+elastic net, default 5), \code{alpha} (elastic net mixing, default 0.5),
 \code{cp} (rpart complexity parameter, default 0.01), \code{minbucket}
 (rpart minimum leaf size, default 7). LDA and QDA take no tunable
 hyperparameters in this wrapper.
@@ -141,11 +141,12 @@ Supported classifiers (\code{class.methods}):
 \itemize{
 \item \code{"ferns"} — random ferns (default; fast, native interactions)
 \item \code{"forest"} — random forest (\code{roadrunner::frf})
-\item \code{"glmnet2"} — elastic-net logit with 2-way interactions (binary only)
+\item \code{"glmnet2"} — elastic-net logit with 2-way interactions
+(\code{roadrunner::enet}, penalty chosen by cross-validation; binary only)
 \item \code{"lm"} — linear probability model
 \item \code{"rpart"} — CART decision tree (Suggests: rpart)
-\item \code{"lda"} — linear discriminant analysis (Suggests: MASS)
-\item \code{"qda"} — quadratic discriminant analysis (Suggests: MASS)
+\item \code{"lda"} — linear discriminant analysis (\code{roadrunner::lda})
+\item \code{"qda"} — quadratic discriminant analysis (\code{roadrunner::qda})
 }
 
 The \code{"forest"} backend grows a probability forest of 100

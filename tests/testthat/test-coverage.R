@@ -399,7 +399,6 @@ test_that("fastcpt respects classifier.args for ferns (depth)", {
 })
 
 test_that("fastcpt respects classifier.args for glmnet2 (nfolds, alpha)", {
-  skip_if_not_installed("glmnet")
   set.seed(1995)
   n <- 200
   p <- 5

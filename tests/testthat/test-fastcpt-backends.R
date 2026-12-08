@@ -20,7 +20,6 @@ test_that("fastcpt runs with rpart backend", {
 })
 
 test_that("fastcpt runs with lda backend", {
-  skip_if_not_installed("MASS")
   set.seed(1995)
   n <- 200; p <- 5
   Z <- matrix(rnorm(n * p), n, p)
@@ -35,7 +34,6 @@ test_that("fastcpt runs with lda backend", {
 })
 
 test_that("fastcpt runs with qda backend", {
-  skip_if_not_installed("MASS")
   set.seed(1995)
   # qda needs n_k > p per group; with binary T at 50/50 and n = 250, p = 4
   # each group has 125 rows, well above p.
@@ -68,7 +66,6 @@ test_that("fastcpt rpart detects real signal", {
 })
 
 test_that("fastcpt lda + forest ensemble works", {
-  skip_if_not_installed("MASS")
   set.seed(1995)
   n <- 200; p <- 4
   W <- rep(c(1, 2), each = n / 2)

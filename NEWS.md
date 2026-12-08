@@ -31,6 +31,18 @@ the fitters listed here differ from earlier versions for the same seed.
   them. grf is no longer a dependency.
 * MLbalance now contains compiled code (C++17), so installing it from source
   needs a compiler.
+* `fastcpt(class.methods = "glmnet2")` now fits its elastic net with
+  `roadrunner::enet()` instead of `glmnet::cv.glmnet()`: the same model
+  (alpha 0.5, five folds, the penalty with the lowest cross-validated
+  deviance), with folds still drawn under `R.seed`. The folds differ from
+  glmnet's for the same seed, so p-values move; glmnet is no longer needed.
+* `class.methods = "lda"` and `"qda"` now call `roadrunner::lda()` and
+  `roadrunner::qda()` instead of MASS. Posterior probabilities agree with
+  MASS to rounding error. Two differences: MASS broke near-ties between
+  classes at random, which drew from the random number stream and could
+  change later permutations or leave-out splits, and roadrunner does not;
+  and missing values in `Z` are now median-imputed with a warning, where
+  these classifiers used to give an `NA` p-value. MASS is no longer needed.
 
 ## Changes to `balance()`
 
