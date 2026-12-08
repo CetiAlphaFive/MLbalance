@@ -63,7 +63,7 @@ difference-in-means is the blocked estimator, and propensity scores start from t
 treated share of units within each block (see Details). If \code{clusters} is also
 given, each cluster must lie within a single block.}
 
-\item{num.trees}{Number of trees used in \code{grf::causal_forest()} for treatment
+\item{num.trees}{Number of trees in the causal forests used for treatment
 effect estimation. Default is 2000.}
 
 \item{overlap.threshold}{Numeric vector of length 2 giving the lower and upper propensity
@@ -116,7 +116,7 @@ A list of class "balance" containing:
 \item{oadj}{Outcome-adjusted estimate from causal forest (no propensity weighting) with SE and CI (only if \code{Y} is provided). For multi-arm, a named list.}
 \item{passed}{Logical indicating whether the balance test passed (for multi-arm, the joint test).}
 \item{alpha}{The significance level used.}
-\item{cf}{The fitted causal_forest object(s) for advanced users (only if \code{Y} is provided). For multi-arm, a named list.}
+\item{cf}{The fitted causal forest(s), of class \code{causal_frf}, with \code{print} and \code{predict} methods (only if \code{Y} is provided). For multi-arm, a named list.}
 \item{imp.predictors}{Variable importance scores from the propensity model, computed via \code{\link{vip}}. For multi-arm, a named list.}
 \item{control}{The control level used.}
 \item{arms}{Character vector of treatment arm names (excluding control).}

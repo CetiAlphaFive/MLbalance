@@ -21,6 +21,16 @@ the fitters listed here differ from earlier versions for the same seed.
 * `vip()` takes a forest fitted by `roadrunner::frf(honesty = TRUE)`, such as
   `random_check()$prop.model.real$forests[[1]]`; it no longer takes grf
   forests. MLbalance no longer attaches grf's namespace.
+* The causal forests behind the IPW, outcome-adjusted and AIPW estimates in
+  `balance()` are now grown by MLbalance's own copy of the frf forest engine
+  instead of `grf::causal_forest()`, and their average treatment effects
+  (targets "all" and "overlap") come from the same code. With the same
+  propensity and outcome predictions the estimates agree with grf's to about
+  the third decimal. `balance()$cf` now holds forests of class `causal_frf`,
+  with `print()` and `predict()` methods; grf's functions no longer apply to
+  them. grf is no longer a dependency.
+* MLbalance now contains compiled code (C++17), so installing it from source
+  needs a compiler.
 
 ## Changes to `balance()`
 

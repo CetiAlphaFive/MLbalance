@@ -36,7 +36,7 @@ utils::globalVariables(c("estimator", "estimate", "val", ".dist", "arm", "compar
 #'   difference-in-means is the blocked estimator, and propensity scores start from the
 #'   treated share of units within each block (see Details). If \code{clusters} is also
 #'   given, each cluster must lie within a single block.
-#' @param num.trees Number of trees used in \code{grf::causal_forest()} for treatment
+#' @param num.trees Number of trees in the causal forests used for treatment
 #'   effect estimation. Default is 2000.
 #' @param overlap.threshold Numeric vector of length 2 giving the lower and upper propensity
 #'   score thresholds for flagging overlap issues. Default is \code{c(0.05, 0.95)}.
@@ -81,7 +81,7 @@ utils::globalVariables(c("estimator", "estimate", "val", ".dist", "arm", "compar
 #' \item{oadj}{Outcome-adjusted estimate from causal forest (no propensity weighting) with SE and CI (only if \code{Y} is provided). For multi-arm, a named list.}
 #' \item{passed}{Logical indicating whether the balance test passed (for multi-arm, the joint test).}
 #' \item{alpha}{The significance level used.}
-#' \item{cf}{The fitted causal_forest object(s) for advanced users (only if \code{Y} is provided). For multi-arm, a named list.}
+#' \item{cf}{The fitted causal forest(s), of class \code{causal_frf}, with \code{print} and \code{predict} methods (only if \code{Y} is provided). For multi-arm, a named list.}
 #' \item{imp.predictors}{Variable importance scores from the propensity model, computed via \code{\link{vip}}. For multi-arm, a named list.}
 #' \item{control}{The control level used.}
 #' \item{arms}{Character vector of treatment arm names (excluding control).}
@@ -134,10 +134,6 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
   old_seed <- .save_rng_state()
   on.exit(.restore_rng_state(old_seed), add = TRUE)
 
-  # Check for grf
-  if (!requireNamespace("grf", quietly = TRUE)) {
-    stop("Package 'grf' is required for treatment effect estimation.", call. = FALSE)
-  }
 
   # Input validation
   if (!is.matrix(X) && !is.data.frame(X))
@@ -233,14 +229,14 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
   # Convert X to data frame; X_df is passed to fastcpt (the forest and ferns handle factors natively)
   X_df <- as.data.frame(X)
 
-  # Convert Date/POSIXt columns to numeric (days since epoch) — grf and ferns need numeric/factor
+  # Convert Date/POSIXt columns to numeric (days since epoch) — the forests and ferns need numeric/factor
   for (j in seq_along(X_df)) {
     if (inherits(X_df[[j]], "Date") || inherits(X_df[[j]], "POSIXt"))
       X_df[[j]] <- as.numeric(X_df[[j]])
     if (is.logical(X_df[[j]])) X_df[[j]] <- as.numeric(X_df[[j]])
   }
 
-  # Build numeric matrix for grf: ordered factors → numeric, unordered → one-hot
+  # Build numeric matrix for the forests: ordered factors → numeric, unordered → one-hot
   X_matrix <- .prepare_covariates_for_grf(X_df)
   if (ncol(X_matrix) > ncol(X_df) * 5) {
     warning("Factor expansion created many columns. Consider collapsing high-cardinality factors.",
@@ -295,7 +291,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
     X_matrix_sub <- X_matrix[idx, , drop = FALSE]
     Y_sub <- if (!is.null(Y)) Y[idx] else NULL
     clusters_sub <- if (!is.null(clusters)) clusters[idx] else NULL
-    # grf accepts only integer-valued numeric cluster IDs (and re-codes them
+    # The forests take integer-valued numeric cluster IDs (and re-codes them
     # internally in sorted order), so hand it integer codes of the same ordering.
     clusters_grf <- if (!is.null(clusters_sub)) as.integer(factor(clusters_sub)) else NULL
     blocks_sub <- if (!is.null(blocks)) blocks[idx] else NULL
@@ -305,7 +301,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
     X_prop_sub <- X_matrix_sub
 
     # Augment covariate matrix with block dummies for the outcome model and the
-    # causal forests (grf has no blocks arg). Nothing to add for a single block.
+    # causal forests (the forests have no blocks argument). Nothing to add for a single block.
     if (!is.null(blocks_sub)) {
       block_f <- factor(blocks_sub)   # drops unused block levels
       if (nlevels(block_f) > 1) {
@@ -432,7 +428,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
       Y_hat <- as.numeric(outcome_forest$predictions)
 
       # IPW: estimated propensity, flat outcome model
-      cf_ipw <- grf::causal_forest(
+      cf_ipw <- .causal_forest(
         X     = X_matrix_sub,
         Y     = Y_sub,
         W     = W_binary,
@@ -442,7 +438,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
         num.trees = num.trees,
         clusters = clusters_grf
       )
-      ate_ipw <- grf::average_treatment_effect(cf_ipw, target.sample = "all")
+      ate_ipw <- .average_treatment_effect(cf_ipw, target.sample = "all")
       ipw_results[[arm_name]] <- list(
         estimate = ate_ipw["estimate"],
         std.err  = ate_ipw["std.err"],
@@ -450,7 +446,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
       )
 
       # Outcome-adjusted: constant propensity, boosted-RF outcome model
-      cf_const <- grf::causal_forest(
+      cf_const <- .causal_forest(
         X     = X_matrix_sub,
         Y     = Y_sub,
         W     = W_binary,
@@ -460,7 +456,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
         num.trees = num.trees,
         clusters = clusters_grf
       )
-      ate_const <- grf::average_treatment_effect(cf_const, target.sample = "all")
+      ate_const <- .average_treatment_effect(cf_const, target.sample = "all")
       oadj_results[[arm_name]] <- list(
         estimate = ate_const["estimate"],
         std.err  = ate_const["std.err"],
@@ -468,7 +464,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
       )
 
       # AIPW: estimated propensity + boosted-RF outcome model
-      cf <- grf::causal_forest(
+      cf <- .causal_forest(
         X     = X_matrix_sub,
         Y     = Y_sub,
         W     = W_binary,
@@ -479,7 +475,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
         clusters = clusters_grf
       )
       cf_list[[arm_name]] <- cf
-      ate <- grf::average_treatment_effect(cf, target.sample = "all")
+      ate <- .average_treatment_effect(cf, target.sample = "all")
       aipw_results[[arm_name]] <- list(
         estimate = ate["estimate"],
         std.err  = ate["std.err"],
@@ -488,9 +484,9 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
 
       # Overlap-weighted estimates when extreme propensity scores detected
       if (has_overlap_issue) {
-        ate_ipw_ow  <- grf::average_treatment_effect(cf_ipw,   target.sample = "overlap")
-        ate_oadj_ow <- grf::average_treatment_effect(cf_const, target.sample = "overlap")
-        ate_aipw_ow <- grf::average_treatment_effect(cf,       target.sample = "overlap")
+        ate_ipw_ow  <- .average_treatment_effect(cf_ipw,   target.sample = "overlap")
+        ate_oadj_ow <- .average_treatment_effect(cf_const, target.sample = "overlap")
+        ate_aipw_ow <- .average_treatment_effect(cf,       target.sample = "overlap")
         overlap_results[[arm_name]] <- list(
           ipw = list(
             estimate = ate_ipw_ow["estimate"],
@@ -980,7 +976,7 @@ summary.balance <- function(object, ...) {
   # Final section: Guide
   cat(sprintf("%d. ESTIMATOR GUIDE\n", next_sec))
   cat(LINE)
-  cat("   All adjusted estimators use grf::causal_forest's AIPW framework.\n")
+  cat("   All adjusted estimators use the causal forest's AIPW framework.\n")
   cat("   They differ in which nuisance models (propensity and/or outcome)\n")
   cat("   are estimated vs. held at uninformative constants.\n")
   cat("\n")
@@ -1003,8 +999,8 @@ summary.balance <- function(object, ...) {
   }
   cat("   The outcome model is also an honest, tuned boosted regression\n")
   cat("   forest; its predictions are out-of-bag.\n")
-  cat("   Treatment effects are estimated via grf::causal_forest\n")
-  cat("   and grf::average_treatment_effect (target = \"all\"), whose standard\n")
+  cat("   Treatment effects are estimated via a causal forest (the frf\n")
+  cat("   engine) and its AIPW average treatment effect (target = \"all\"), whose standard\n")
   cat("   errors come from the variance of the doubly robust scores.\n")
   if (is.null(object$clusters) && is.null(object$blocks)) {
     cat("   DiM SEs use Neyman's separate-variance (Welch) formula.\n")
@@ -1048,7 +1044,7 @@ summary.balance <- function(object, ...) {
     cat("     unstable. Overlap-weighted estimates (Li, Morgan & Zaslavsky, 2018)\n")
     cat("     target the ATE for the overlap population by down-weighting units\n")
     cat("     with extreme propensity scores. Computed via\n")
-    cat("     grf::average_treatment_effect(target.sample = \"overlap\").\n")
+    cat("     the average treatment effect with target.sample = \"overlap\".\n")
     cat("\n")
   }
 

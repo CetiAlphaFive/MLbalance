@@ -2,7 +2,9 @@
 
 S3method(plot,balance)
 S3method(plot,fastcpt)
+S3method(predict,causal_frf)
 S3method(print,balance)
+S3method(print,causal_frf)
 S3method(print,fastcpt)
 S3method(summary,balance)
 S3method(summary,fastcpt)
@@ -10,3 +12,16 @@ export(balance)
 export(fastcpt)
 export(random_check)
 export(vip)
+importFrom(stats,
+  dbeta,
+  pnorm,
+  predict,
+  rbinom,
+  rexp,
+  rnorm,
+  rpois,
+  runif,
+  sd,
+  terms
+)
+useDynLib(MLbalance, .registration = TRUE)

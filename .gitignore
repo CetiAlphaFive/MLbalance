@@ -54,3 +54,8 @@ balance.explainer.html
 
 # Vignette (WIP, not ready yet)
 vignettes/MLbalance-workflow.Rmd
+
+# Compiled code
+src/*.o
+src/*.so
+src/*.dll

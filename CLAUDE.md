@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Package Does
 
-MLbalance (v0.2.1) provides ML-based covariate balance tests and causal effect estimation for experimental and observational data. The core tool is a fast classification permutation test (CPT) based on Gagnon-Bartsch & Shem-Tov (2019). If a classifier can distinguish treated from control units better than chance, balance fails. The package also estimates ATEs using four approaches: difference-in-means (DiM, via `estimatr`), and inverse propensity weighted (IPW), outcome-adjusted, and AIPW (doubly robust) (these three via `grf`).
+MLbalance (v0.2.1) provides ML-based covariate balance tests and causal effect estimation for experimental and observational data. The core tool is a fast classification permutation test (CPT) based on Gagnon-Bartsch & Shem-Tov (2019). If a classifier can distinguish treated from control units better than chance, balance fails. The package also estimates ATEs using four approaches: difference-in-means (DiM, via `estimatr`), and inverse propensity weighted (IPW), outcome-adjusted, and AIPW (doubly robust) (these three via causal forests from the package's own copy of the frf engine).
 
 ## Repository Orientation
 
@@ -51,9 +51,9 @@ testthat 3, nine files under `tests/testthat/` (entry point `tests/testthat.R` �
 
 Three-layer design, each layer an S3 class:
 
-1. **`fastcpt(Z, T, ...)`** (`R/fastcpt.R`) — The permutation test engine. Trains classifiers (ferns, ranger forest, glmnet elastic net, linear probability, rpart, LDA, or QDA) on real treatment labels, then on `perm.N` permuted labels to build a null distribution. Returns p-value, test statistic, and null distribution. Supports `parallel = TRUE` via `mirai`. S3 methods in `R/fastcpt.plot.R`. The three new backends (rpart, lda, qda) are gated by Suggests + `requireNamespace`.
+1. **`fastcpt(Z, T, ...)`** (`R/fastcpt.R`) — The permutation test engine. Trains classifiers (ferns, roadrunner forest, glmnet elastic net, linear probability, rpart, LDA, or QDA) on real treatment labels, then on `perm.N` permuted labels to build a null distribution. Returns p-value, test statistic, and null distribution. Supports `parallel = TRUE` via `mirai`. S3 methods in `R/fastcpt.plot.R`. The three new backends (rpart, lda, qda) are gated by Suggests + `requireNamespace`.
 
-2. **`balance(Y, W, X, ...)`** (`R/balance.R`) — The main user-facing function. Calls `fastcpt()` for the balance test, then for ATE estimation: DiM via `estimatr::difference_in_means` (clusters/blocks aware), and IPW / outcome-adjusted / AIPW via three separate `grf::causal_forest` fits + `grf::average_treatment_effect(target.sample = "all")` (propensity: `grf::boosted_regression_forest`, or with `blocks` the within-block treated share plus a `grf::regression_forest` for deviations; outcome: `grf::boosted_regression_forest`). Handles multi-arm treatments via pairwise comparisons against a control level, with a joint K-class CPT. Detects extreme propensity scores and provides overlap-weighted (OW) fallback estimates. Returns S3 class "balance" with print/summary/plot methods.
+2. **`balance(Y, W, X, ...)`** (`R/balance.R`) — The main user-facing function. Calls `fastcpt()` for the balance test, then for ATE estimation: DiM via `estimatr::difference_in_means` (clusters/blocks aware), and IPW / outcome-adjusted / AIPW via three separate causal forest fits (`.causal_forest()`, the frf engine copy) + `.average_treatment_effect(target.sample = "all")` (propensity: `roadrunner::boosted_regression_frf`, or with `blocks` the within-block treated share plus a `roadrunner::frf` regression forest for deviations; outcome: `roadrunner::boosted_regression_frf`). Handles multi-arm treatments via pairwise comparisons against a control level, with a joint K-class CPT. Detects extreme propensity scores and provides overlap-weighted (OW) fallback estimates. Returns S3 class "balance" with print/summary/plot methods.
 
 3. **`random_check(W_real, X, ...)`** (`R/random_check.R`) — Lightweight diagnostic. Fits boosted RF propensity models on real vs. permuted/simulated treatment, returns overlapping propensity score distributions. Also exports `vip()` for variable importance from grf models.
 
@@ -66,12 +66,12 @@ Three-layer design, each layer an S3 class:
 ## Key Design Patterns
 
 - **RNG discipline**: Every exported function saves `.Random.seed` on entry and restores it `on.exit()`. Internal seeds default to 1995.
-- **Factor handling for grf**: Covariates go through a conversion pipeline — ordered factors become numeric, unordered factors get one-hot encoded via `model.matrix(~ . - 1, ...)`. This happens in both `balance()` and `random_check()`.
+- **Factor handling for the forests**: Covariates go through a conversion pipeline — ordered factors become numeric, unordered factors get one-hot encoded via `model.matrix(~ . - 1, ...)`. This happens in both `balance()` and `random_check()`.
 - **Classifier backends in fastcpt**: Pluggable via `.gettrainmethod()` / `.gettestmethod()` factory functions. Each backend returns a train function and a predict function. `glmnet2` includes 2-way interactions and is binary-only.
-- **Forest backend fast defaults (0.2.1)**: `class.methods = "forest"` defaults to 100 extremely-randomized trees (`splitrule = "extratrees"`, `num.random.splits = 1`), ~5x faster than the old 500-tree gini default at equivalent size/power. Auto-falls back to `splitrule = "gini"` when `Z` contains `NA` (extratrees can't handle missing) and the user didn't set a splitrule. Any `ranger::ranger` arg (`splitrule`, `min.node.size`, `sample.fraction`, …) is forwarded via `fastcpt`'s `classifier.args` (or `balance`'s `fastcpt.args`); `write.forest` is managed automatically.
+- **Forest backend**: `class.methods = "forest"` calls `roadrunner::frf()`: a probability forest of 100 extremely-randomized trees (`probability = TRUE`, `splitrule = "extratrees"`), which takes `NA` and factors itself. Any `roadrunner::frf` arg except `alpha` is forwarded via `fastcpt`'s `classifier.args`; `write.forest` and `oob.error` are managed automatically. Rows with no out-of-bag tree get equal class shares.
 - **Metric auto-default (`metric = NULL`)**: `fastcpt()`'s `metric` defaults to `NULL` and is resolved in-function — OOB backends (`forest`, `ferns`) at `leaveout = 0` use `"rate"` (OOB classification accuracy); everything else uses `"probability"`. Condition is `(leaveout == 0) && all(class.methods %in% c("forest","ferns"))`, so a mixed `c("ferns","lm")` call stays `"probability"`. An explicit `metric =` always wins. `balance()` passes no `metric`/`leaveout`, so `class.method = "forest"`/`"ferns"` → `"rate"`. This is a deliberate deviation from `cpt::cpt()` (whose default is `"probability"`), though consistent with cpt's OOB-rate Note. At `leaveout = 0` only `forest`/`ferns` produce genuine OOB preds; other backends predict in-sample (`testistrain` path returns training-set predictions).
 - **Multi-arm treatment**: Joint K-class CPT on full data, then pairwise binary comparisons vs control for estimation. The `control` argument determines the reference level.
-- **Overlap diagnostics**: When propensity scores are < 0.05 or > 0.95, overlap-weighted estimates (Li, Morgan & Zaslavsky, 2018) are automatically computed via `grf::average_treatment_effect(target.sample = "overlap")`.
+- **Overlap diagnostics**: When propensity scores are < 0.05 or > 0.95, overlap-weighted estimates (Li, Morgan & Zaslavsky, 2018) are automatically computed via `.average_treatment_effect(target.sample = "overlap")`.
 - **Propensity bounds**: pscores are bounded to `pscore.bounds` (default `c(0.01, 0.99)`) before they are used as weights (warning emitted, raw range reported). Separately, scores outside `overlap.threshold` (default `c(0.05, 0.95)`), counted before bounding, trigger overlap-weighted (OW) fallback estimates. Return fields: `overlap_flag`, `n_extreme`, `overlap`, `overlap.threshold`, `pscore.bounds`.
 - **Estimator comparison**: `summary.balance()` reports differences between the four estimators divided by each pair's combined SE (`sqrt(SE1^2 + SE2^2)`), flagging ratios beyond 2. Descriptive only, no tests; there is no `ate_cov` field.
 - **Parallel**: `fastcpt(parallel = TRUE)` sets each worker's `RNGkind` to the caller's so results match the serial path for the same `R.seed`, and uses a private mirai compute profile (`.compute = "fastcpt"`). Workers load the *installed* package, so the serial-vs-parallel test is skipped under `devtools::test()` and runs only when checking with `NOT_CRAN=true` (`devtools::check()`, CI); plain `R CMD check` skips all three parallel tests as on-CRAN.
@@ -79,10 +79,14 @@ Three-layer design, each layer an S3 class:
 
 ## Dependencies
 
-**Imports**: estimatr, grf, ranger, rFerns
+**Imports**: estimatr, rFerns, roadrunner
 **Suggests**: distributional, ggdist, ggplot2, patchwork, mirai, glmnet, rpart, MASS, knitr, rmarkdown, tibble, withr, testthat
 
-`grf` is the heaviest dependency — boosted regression forests (propensity/outcome), a regression forest for block-design propensity deviations, and causal forests (IPW/outcome-adjusted/AIPW). `estimatr` supplies the cluster/block-aware DiM estimator. Plotting/distribution deps (ggplot2, ggdist, distributional, patchwork) are **Suggests, not Imports** — plot/summary code must guard them with `requireNamespace()`. Classifier backends (glmnet, rpart, MASS) and the `mirai` parallel backend are optional too.
+**Fitters are moving to roadrunner** (Jack's instruction, 2026-12-08: no grf, no other fitter packages). Done: forest classifier, boosted/regression forests for propensity and outcome models, `vip()`. Still on their old packages until roadrunner ships replacements: ferns (rFerns), `glmnet2` (glmnet), `rpart`, `lda`/`qda` (MASS).
+
+**Causal forest**: MLbalance carries its own copy of the frf forest engine (C++ in `src/`, R in the generated `R/frf_engine.R`, private environment `.frf`; wrappers in `R/causal.R`). Never edit those files: re-sync with `dev/frf-engine/sync.R` (see `dev/frf-engine/README.md`). The copy lives in `.frf` so that its methods for class `frf` cannot intercept roadrunner's forests. `devtools::load_all()` compiles it.
+
+`estimatr` supplies the cluster/block-aware DiM estimator. Plotting/distribution deps (ggplot2, ggdist, distributional, patchwork) are **Suggests, not Imports** — plot/summary code must guard them with `requireNamespace()`. Classifier backends (glmnet, rpart, MASS) and the `mirai` parallel backend are optional too.
 
 ## Code Conventions
 
