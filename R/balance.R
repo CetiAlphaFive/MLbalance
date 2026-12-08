@@ -335,20 +335,6 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
     }
 
     # 2. Fit honest propensity models
-    n_sub <- length(W_binary)
-    n_min_group <- min(sum(W_binary == 0), sum(W_binary == 1))
-
-    .wrap_grf <- function(expr) {
-      tryCatch(expr, error = function(e) {
-        if (grepl("honesty fraction", e$message, fixed = TRUE)) {
-          stop(sprintf(
-            "Sample too small or too imbalanced for the nuisance models (n = %d, min group = %d in '%s' vs '%s'). For the balance test alone, call balance() without Y or use fastcpt() directly.",
-            n_sub, n_min_group, arm, control), call. = FALSE)
-        }
-        stop(e)
-      })
-    }
-
     # Without blocks: an honest, tuned boosted regression forest of W on X.
     # Boosting can push predictions outside [0, 1]; they are bounded below.
     # With blocks: assignment probabilities differ across blocks by design, so
@@ -356,13 +342,13 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
     # estimate of covariate-driven deviations from it.
     .fit_propensity <- function(w) {
       if (is.null(blocks_sub)) {
-        boosted <- .wrap_grf(.boosted_forest(X_prop_sub, w, seed = seed, clusters = clusters_grf))
+        boosted <- .boosted_forest(X_prop_sub, w, seed = seed, clusters = clusters_grf)
         forest <- boosted$forests[[1]]   # first boosting step, for variable importance
         scores <- as.numeric(boosted$predictions)
       } else {
         design_share <- stats::ave(as.numeric(w), blocks_sub, FUN = mean)
-        forest <- .wrap_grf(.regression_forest(X_prop_sub, w - design_share, seed = seed,
-                                               clusters = clusters_grf))
+        forest <- .regression_forest(X_prop_sub, w - design_share, seed = seed,
+                                     clusters = clusters_grf)
         scores <- design_share + as.numeric(forest$predictions)
       }
       list(forest = forest, scores = scores)
@@ -423,8 +409,8 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
       e_hat <- pscores_real_list[[arm_name]]
 
       # Shared outcome model (boosted RF), used by all outcome-adjusting forests
-      outcome_forest <- .wrap_grf(.boosted_forest(X_matrix_sub, Y_sub, seed = seed,
-                                                  clusters = clusters_grf))
+      outcome_forest <- .boosted_forest(X_matrix_sub, Y_sub, seed = seed,
+                                        clusters = clusters_grf)
       Y_hat <- as.numeric(outcome_forest$predictions)
 
       # IPW: estimated propensity, flat outcome model
