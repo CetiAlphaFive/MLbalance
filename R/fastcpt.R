@@ -40,7 +40,9 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #'   default) the metric is auto-selected: out-of-bag backends ("forest" and
 #'   "ferns") at \code{leaveout = 0} use "rate" (the out-of-bag classification
 #'   accuracy rate), and every other case uses the softer, recommended
-#'   "probability". Pass an explicit value to override. A function taking the
+#'   "probability". Pass an explicit value to override. With "ferns", "rate"
+#'   scores the predicted classes and every other metric scores class
+#'   probabilities calibrated on the out-of-bag fern scores. A function taking the
 #'   matrix of predicted class probabilities and the treatment factor, and
 #'   returning a single number (larger meaning better classification), may also
 #'   be supplied.
@@ -64,7 +66,11 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #' @param classifier.args Optional named list of hyperparameters forwarded to the
 #'   classifier training functions. Supported keys: \code{num.trees} (for the
 #'   forest, default 100), \code{ferns} (number of ferns, default 500),
-#'   \code{depth} (fern depth, default 5), \code{nfolds} (cross-validation folds for the
+#'   \code{depth} (fern depth, default 5), \code{calibration} (how the ferns' scores
+#'   become class probabilities for every \code{metric} except "rate": "isotonic", the
+#'   default, or "logistic", which has less power in this test; see
+#'   \code{roadrunner::predict.ferns}),
+#'   \code{nfolds} (cross-validation folds for the
 #'   elastic net, default 5), \code{alpha} (elastic net mixing, default 0.5),
 #'   \code{cp} (complexity parameter of the decision tree, default 0.01),
 #'   \code{minbucket} (its minimum leaf size, default 7). LDA and QDA take no tunable
@@ -189,7 +195,6 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
         stop("T must have at least two distinct values.", call. = FALSE)
     set.seed(R.seed)
     train.methods = .gettrainmethods(class.methods, classifier.args, leaveout)
-    test.methods = .gettestmethods(class.methods)
     # Auto-select the test statistic when the user leaves `metric` unset.
     # Out-of-bag backends (forest, ferns) at leaveout = 0 use the OOB
     # classification accuracy "rate" (matching cpt's OOB-rate behaviour);
@@ -199,6 +204,10 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
         metric <- if (oob.default) "rate" else "probability"
     }
     metric_name <- if (is.character(metric)) metric else "custom"
+    # The ferns' predictions depend on the statistic: "rate" scores their
+    # predicted classes, every other statistic their calibrated probabilities.
+    test.methods = .gettestmethods(class.methods, classifier.args,
+                                   ferns.classes = identical(metric_name, "rate"))
     if (is.character(metric))
         metric = .getmetric(metric)
     if (is.character(ensemble.metric))
@@ -503,7 +512,7 @@ function (metric)
 #' @keywords internal
 #' @noRd
 .gettestmethod <-
-function (method)
+function (method, classifier.args = list(), ferns.classes = FALSE)
 {
     if (method == "forest") {
         # Out-of-bag class probabilities on the training rows, probabilities
@@ -517,10 +526,34 @@ function (method)
         }
     }
     else if (method == "ferns") {
-        rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
-            if (testistrain)
-                return(.softmax(classifier))
-            else return(.softmax(classifier, Z))
+        if (ferns.classes) {
+            # "rate" compares predicted classes: the class with the largest
+            # fern score, which the softmax of the scores keeps.
+            rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
+                if (testistrain)
+                    return(.softmax(classifier))
+                else return(.softmax(classifier, Z))
+            }
+        }
+        else {
+            # Every other statistic reads probabilities. Fern scores are sums
+            # of log-odds over 500 ferns, so their softmax is 0 or 1 to machine
+            # precision; roadrunner calibrates them on the out-of-bag scores.
+            # Isotonic by default: it can only keep or flatten the scores'
+            # ordering. The logistic fit has a free slope, so it turns
+            # out-of-bag scores that predict the wrong arm (half of all
+            # permuted labellings) into apparent signal, which widens the
+            # null distribution and costs power.
+            calibration <- if (is.null(classifier.args$calibration)) "isotonic"
+                           else match.arg(classifier.args$calibration, c("isotonic", "logistic"))
+            rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
+                if (testistrain)
+                    prob <- stats::predict(classifier, type = "prob", calibration = calibration)
+                else
+                    prob <- stats::predict(classifier, data.frame(Z), type = "prob",
+                                           calibration = calibration)
+                return(as.matrix(prob))
+            }
         }
     }
     else if (method == "glmnet2") {
@@ -598,10 +631,11 @@ function (method)
 #' @keywords internal
 #' @noRd
 .gettestmethods <-
-function (class.methods)
+function (class.methods, classifier.args = list(), ferns.classes = FALSE)
 {
     test.methods = list()
-    for (i in seq_along(class.methods)) test.methods[[i]] = .gettestmethod(class.methods[i])
+    for (i in seq_along(class.methods))
+        test.methods[[i]] = .gettestmethod(class.methods[i], classifier.args, ferns.classes)
     return(test.methods)
 }
 

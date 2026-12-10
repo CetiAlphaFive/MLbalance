@@ -152,3 +152,76 @@ test_that("default forest (extratrees) takes NA in Z", {
   expect_s3_class(res, "fastcpt")
   expect_true(is.numeric(res$pvals[["forest"]]) && !is.na(res$pvals[["forest"]]))
 })
+
+# --- ferns: calibrated probabilities for every statistic except "rate" -------
+
+test_that("ferns score calibrated probabilities under 'probability', classes under 'rate'", {
+  set.seed(1995)
+  n <- 200
+  Z <- matrix(rnorm(n * 5), n, 5)
+  W <- rbinom(n, 1, plogis(Z[, 1]))
+
+  prob <- fastcpt(Z, W, class.methods = "ferns", metric = "probability", perm.N = 50, progress = FALSE)
+  rate <- fastcpt(Z, W, class.methods = "ferns", perm.N = 50, progress = FALSE)
+
+  expect_equal(rate$metric_name, "rate")
+  # accuracy is a multiple of 1/n; a mean of calibrated probabilities is not
+  expect_equal(rate$teststat * n, round(rate$teststat * n))
+  expect_false(isTRUE(all.equal(prob$teststat * n, round(prob$teststat * n))))
+  expect_gt(prob$teststat, 0.5)
+  expect_lt(prob$teststat, 1)
+  expect_false(anyNA(prob$nulldist))
+  # the permutations are the same, only the statistic differs
+  expect_false(isTRUE(all.equal(prob$nulldist, rate$nulldist)))
+})
+
+test_that("ferns take the calibration from classifier.args", {
+  set.seed(1995)
+  n <- 200
+  Z <- matrix(rnorm(n * 5), n, 5)
+  W <- rbinom(n, 1, plogis(Z[, 1]))
+
+  iso  <- fastcpt(Z, W, class.methods = "ferns", metric = "probability", perm.N = 20, progress = FALSE)
+  same <- fastcpt(Z, W, class.methods = "ferns", metric = "probability", perm.N = 20, progress = FALSE,
+                  classifier.args = list(calibration = "isotonic"))
+  logi <- fastcpt(Z, W, class.methods = "ferns", metric = "probability", perm.N = 20, progress = FALSE,
+                  classifier.args = list(calibration = "logistic"))
+
+  # isotonic is the default
+  expect_identical(iso$teststat, same$teststat)
+  expect_false(isTRUE(all.equal(logi$teststat, iso$teststat)))
+  expect_error(fastcpt(Z, W, class.methods = "ferns", metric = "probability", perm.N = 5, progress = FALSE,
+                       classifier.args = list(calibration = "platt")), "should be one of")
+})
+
+test_that("ferns' probabilities work with three arms and with held-out units", {
+  set.seed(1995)
+  n <- 240
+  Z <- matrix(rnorm(n * 5), n, 5)
+  W3 <- factor(rep(c("a", "b", "c"), each = n / 3))
+  Z[W3 == "c", 1] <- Z[W3 == "c", 1] + 1
+
+  arms <- fastcpt(Z, W3, class.methods = "ferns", metric = "probability", perm.N = 30, progress = FALSE)
+  expect_true(is.finite(arms$pval))
+  expect_gt(arms$teststat, 1 / 3)
+
+  held <- fastcpt(Z, rep(c(1, 2), each = n / 2), class.methods = "ferns", metric = "probability",
+                  leaveout = 20, leaveout.N = 5, perm.N = 20, progress = FALSE)
+  expect_true(is.finite(held$pval))
+  expect_false(anyNA(held$nulldist))
+})
+
+test_that("too few ferns for an out-of-bag prediction gives an NA p-value under either statistic", {
+  set.seed(1995)
+  n <- 200
+  Z <- matrix(rnorm(n * 5), n, 5)
+  W <- rep(c(1, 2), each = n / 2)
+
+  for (m in c("rate", "probability")) {
+    expect_warning(
+      res <- fastcpt(Z, W, class.methods = "ferns", metric = m, perm.N = 10, progress = FALSE,
+                     classifier.args = list(ferns = 3L)),
+      "p-value is NA")
+    expect_true(is.na(res$pval))
+  }
+})

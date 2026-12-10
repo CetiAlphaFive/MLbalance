@@ -49,7 +49,9 @@ accuracy), "mse", "logscore", or "probability". If left \code{NULL} (the
 default) the metric is auto-selected: out-of-bag backends ("forest" and
 "ferns") at \code{leaveout = 0} use "rate" (the out-of-bag classification
 accuracy rate), and every other case uses the softer, recommended
-"probability". Pass an explicit value to override. A function taking the
+"probability". Pass an explicit value to override. With "ferns", "rate"
+scores the predicted classes and every other metric scores class
+probabilities calibrated on the out-of-bag fern scores. A function taking the
 matrix of predicted class probabilities and the treatment factor, and
 returning a single number (larger meaning better classification), may also
 be supplied.}
@@ -89,7 +91,11 @@ Defaults to \code{interactive()}.}
 \item{classifier.args}{Optional named list of hyperparameters forwarded to the
 classifier training functions. Supported keys: \code{num.trees} (for the
 forest, default 100), \code{ferns} (number of ferns, default 500),
-\code{depth} (fern depth, default 5), \code{nfolds} (cross-validation folds for the
+\code{depth} (fern depth, default 5), \code{calibration} (how the ferns' scores
+become class probabilities for every \code{metric} except "rate": "isotonic", the
+default, or "logistic", which has less power in this test; see
+\code{roadrunner::predict.ferns}),
+\code{nfolds} (cross-validation folds for the
 elastic net, default 5), \code{alpha} (elastic net mixing, default 0.5),
 \code{cp} (complexity parameter of the decision tree, default 0.01),
 \code{minbucket} (its minimum leaf size, default 7). LDA and QDA take no tunable
