@@ -65,6 +65,10 @@ the fitters listed here differ from earlier versions for the same seed.
 
 ## Changes to `balance()`
 
+* `balance()` now warns when `Y` is given and the smaller arm of a comparison
+  has fewer than 20 units: the IPW and AIPW estimates can be far from the truth
+  in samples that small. The difference in means and the balance test are not
+  affected.
 * New argument `pscore.bounds` (default `c(0.01, 0.99)`) bounds the propensity
   scores before they are used as weights, replacing the fixed `1e-6` bound,
   which allowed inverse propensity weights of up to a million. A warning

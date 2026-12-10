@@ -149,3 +149,31 @@ test_that("plot.balance validates which", {
   expect_error(plot(res, which = "bogus"), "should be one of")
   expect_s3_class(plot(res, which = "null"), "ggplot")
 })
+
+
+test_that("balance() warns about a small arm only when it estimates effects", {
+  set.seed(1995)
+  n <- 60
+  X <- matrix(rnorm(n * 3), n, 3)
+  W <- rep(c(1, 0), c(12, 48))
+  Y <- W + X[, 1] + rnorm(n)
+
+  w <- character()
+  res <- withCallingHandlers(balance(Y = Y, W = W, X = X, perm.N = 30),
+                             warning = function(x) { w <<- c(w, conditionMessage(x)); invokeRestart("muffleWarning") })
+  expect_s3_class(res, "balance")
+  expect_equal(sum(grepl("Small sample: the smaller arm has fewer than 20 units (12 units)", w, fixed = TRUE)), 1)
+
+  # no outcome, no estimates, no warning
+  w <- character()
+  withCallingHandlers(balance(W = W, X = X, perm.N = 30),
+                      warning = function(x) { w <<- c(w, conditionMessage(x)); invokeRestart("muffleWarning") })
+  expect_false(any(grepl("Small sample", w)))
+
+  # 20 in the smaller arm is enough
+  W20 <- rep(c(1, 0), c(20, 40))
+  w <- character()
+  withCallingHandlers(balance(Y = Y, W = W20, X = X, perm.N = 30),
+                      warning = function(x) { w <<- c(w, conditionMessage(x)); invokeRestart("muffleWarning") })
+  expect_false(any(grepl("Small sample", w)))
+})

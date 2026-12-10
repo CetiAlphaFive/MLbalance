@@ -157,6 +157,11 @@ share. Neither model is constrained to \code{[0, 1]}, so scores are bounded to
 \code{pscore.bounds} before they enter the IPW and AIPW estimators. The outcome
 model is also a tuned \code{roadrunner::boosted_regression_frf}.
 
+In small samples the forest-based estimates are unreliable. When the smaller
+arm of a comparison has fewer than 20 units, \code{balance()} warns that the
+IPW and AIPW estimates can be far from the truth and that the difference in
+means is the safer estimate. The balance test is not affected.
+
 \code{summary()} compares the four estimators descriptively, reporting each
 difference divided by the two estimators' combined standard error
 (\code{sqrt(SE1^2 + SE2^2)}). The estimators are positively correlated, so

@@ -68,6 +68,11 @@ utils::globalVariables(c("estimator", "estimate", "val", ".dist", "arm", "compar
 #' \code{pscore.bounds} before they enter the IPW and AIPW estimators. The outcome
 #' model is also a tuned \code{roadrunner::boosted_regression_frf}.
 #'
+#' In small samples the forest-based estimates are unreliable. When the smaller
+#' arm of a comparison has fewer than 20 units, \code{balance()} warns that the
+#' IPW and AIPW estimates can be far from the truth and that the difference in
+#' means is the safer estimate. The balance test is not affected.
+#'
 #' \code{summary()} compares the four estimators descriptively, reporting each
 #' difference divided by the two estimators' combined standard error
 #' (\code{sqrt(SE1^2 + SE2^2)}). The estimators are positively correlated, so
@@ -495,6 +500,25 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
   }
 
   # Build result object
+  # Small arms. In a sweep of randomized designs with a known effect (60 draws
+  # per cell, n from 12 to 300), the IPW and AIPW estimates had two to four
+  # times the root mean squared error of the difference in means in most cells
+  # where the smaller arm had fewer than 20 units, and were no worse from 20 up.
+  if (!is.null(Y)) {
+    small_arm <- vapply(n_per_arm, function(a) min(a$control, a$treated), numeric(1))
+    small_arm <- small_arm[small_arm < 20]
+    if (length(small_arm) > 0) {
+      where <- if (multiarm) {
+        paste(sprintf("'%s' vs '%s': %d units", names(small_arm), control, small_arm), collapse = "; ")
+      } else {
+        sprintf("%d units", small_arm[[1]])
+      }
+      warning(sprintf(
+        "Small sample: the smaller arm has fewer than 20 units (%s). The IPW and AIPW estimates can be far from the truth in samples this small; the difference in means is the safer estimate. The balance test is not affected.",
+        where), call. = FALSE)
+    }
+  }
+
   # For binary treatment, unwrap single-element lists for backward compatibility
   if (!multiarm) {
     result <- list(
