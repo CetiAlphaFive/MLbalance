@@ -99,3 +99,23 @@ test_that("random_check works with clusters and blocks together", {
   expect_equal(res$clusters, cluster_id)
   expect_equal(res$blocks, block_id)
 })
+
+test_that("grf.seed still sets the forests' seed, with a deprecation warning", {
+  set.seed(1995)
+  n <- 200
+  X <- matrix(rnorm(n * 4), n, 4)
+  W <- rbinom(n, 1, 0.5)
+
+  new <- random_check(W_real = W, X = X, forest.seed = 7)
+  expect_warning(old <- random_check(W_real = W, X = X, grf.seed = 7), "grf.seed.*deprecated")
+  expect_identical(old$treat.props.real, new$treat.props.real)
+  expect_identical(old$treat.props.sim, new$treat.props.sim)
+
+  # the seed has an effect, and positional calls still reach it
+  expect_false(identical(random_check(W_real = W, X = X)$treat.props.real, new$treat.props.real))
+  expect_identical(random_check(W, NULL, X, 1995, 7)$treat.props.real, new$treat.props.real)
+
+  # forest.seed wins when both are given
+  expect_warning(both <- random_check(W_real = W, X = X, forest.seed = 7, grf.seed = 99), "deprecated")
+  expect_identical(both$treat.props.real, new$treat.props.real)
+})

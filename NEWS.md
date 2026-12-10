@@ -88,6 +88,11 @@ the fitters listed here differ from earlier versions for the same seed.
   classifiers (`fastcpt.args = list(class.methods = c("ferns", "forest"))`).
 * A single block and logical covariates are now accepted.
 
+## Changes to `random_check()`
+
+* The forests' seed argument is now `forest.seed`. `grf.seed` still works, with
+  a deprecation warning.
+
 ## Changes to `fastcpt()`
 
 * `parallel = TRUE` now gives results identical to `parallel = FALSE` for the

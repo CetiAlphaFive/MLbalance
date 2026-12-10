@@ -9,11 +9,12 @@ random_check(
   W_sim = NULL,
   X,
   R.seed = 1995,
-  grf.seed = 1995,
+  forest.seed = 1995,
   breaks = 25,
   facet = FALSE,
   clusters = NULL,
-  blocks = NULL
+  blocks = NULL,
+  grf.seed = NULL
 )
 }
 \arguments{
@@ -25,7 +26,7 @@ random_check(
 
 \item{R.seed}{Random seed used in set.seed (for replicability).}
 
-\item{grf.seed}{Random seed for the forests (for replicability).}
+\item{forest.seed}{Random seed for the forests (for replicability).}
 
 \item{breaks}{Number of breaks in output histogram. Default is 25.}
 
@@ -37,6 +38,9 @@ propensity models receive cluster information. Treatment must be constant within
 
 \item{blocks}{Optional vector of block identifiers (same length as \code{W_real}). When
 provided, the null permutation is restricted to within each block.}
+
+\item{grf.seed}{Deprecated: the old name of \code{forest.seed}. Its value is used, with a warning,
+when \code{forest.seed} is not given.}
 }
 \value{
 A named list containing:

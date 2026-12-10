@@ -42,7 +42,7 @@ vip <- function(model){
 #' @param W_sim Simulated treatment assignment vector. If not provided, permuted W_real is used.
 #' @param X Pre-treatment covariate matrix or data frame.
 #' @param R.seed Random seed used in set.seed (for replicability).
-#' @param grf.seed Random seed for the forests (for replicability).
+#' @param forest.seed Random seed for the forests (for replicability).
 #' @param breaks Number of breaks in output histogram. Default is 25.
 #' @param facet facet by treatment assignment. Default is FALSE.
 #' @description
@@ -78,9 +78,17 @@ vip <- function(model){
 #'   propensity models receive cluster information. Treatment must be constant within each cluster.
 #' @param blocks Optional vector of block identifiers (same length as \code{W_real}). When
 #'   provided, the null permutation is restricted to within each block.
+#' @param grf.seed Deprecated: the old name of `forest.seed`. Its value is used, with a warning,
+#'   when `forest.seed` is not given.
 #' @export
-random_check <- function(W_real, W_sim = NULL, X, R.seed = 1995, grf.seed = 1995, breaks = 25, facet = FALSE,
-                         clusters = NULL, blocks = NULL){
+random_check <- function(W_real, W_sim = NULL, X, R.seed = 1995, forest.seed = 1995, breaks = 25, facet = FALSE,
+                         clusters = NULL, blocks = NULL, grf.seed = NULL){
+
+  # `grf.seed` was the forests' seed before the forests came from roadrunner
+  if (!is.null(grf.seed)) {
+    warning("'grf.seed' is deprecated; use 'forest.seed'.", call. = FALSE)
+    if (missing(forest.seed)) forest.seed <- grf.seed
+  }
 
   # Save and restore RNG state
   old_seed <- .save_rng_state()
@@ -147,10 +155,10 @@ random_check <- function(W_real, W_sim = NULL, X, R.seed = 1995, grf.seed = 1995
   }
 
   # Build a treatment propensity model with the real treatment assignment vector: an honest, tuned boosted regression forest.
-  g.real  <- .boosted_forest(X_matrix, W_real, seed = grf.seed, clusters = clusters)
+  g.real  <- .boosted_forest(X_matrix, W_real, seed = forest.seed, clusters = clusters)
 
   # Build a treatment propensity model with the simulated treatment assignment vector.
-  g.sim   <- .boosted_forest(X_matrix, W_sim, seed = grf.seed, clusters = clusters)
+  g.sim   <- .boosted_forest(X_matrix, W_sim, seed = forest.seed, clusters = clusters)
 
   # Build a data frame for the diagnostics plot
   plot.df <- data.frame(var = factor(c(rep("Real",NROW(g.real$predictions)),rep("Null",NROW(g.sim$predictions))),
