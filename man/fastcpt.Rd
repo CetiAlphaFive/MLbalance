@@ -93,8 +93,7 @@ classifier training functions. Supported keys: \code{num.trees} (for the
 forest, default 100), \code{ferns} (number of ferns, default 500),
 \code{depth} (fern depth, default 5), \code{calibration} (how the ferns' scores
 become class probabilities for every \code{metric} except "rate": "isotonic", the
-default, or "logistic", which has less power in this test; see
-\code{roadrunner::predict.ferns}),
+default, or "logistic"; see \code{roadrunner::predict.ferns}),
 \code{nfolds} (cross-validation folds for the
 elastic net, default 5), \code{alpha} (elastic net mixing, default 0.5),
 \code{cp} (complexity parameter of the decision tree, default 0.01),

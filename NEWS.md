@@ -102,8 +102,7 @@ the fitters listed here differ from earlier versions for the same seed.
 * With `class.methods = "ferns"`, every `metric` except `"rate"` now scores
   class probabilities that `roadrunner::predict.ferns(type = "prob")`
   calibrates on the out-of-bag fern scores (`classifier.args = list(calibration
-  = "isotonic")`, the default, or `"logistic"`, which has less power in this
-  test). Until now those metrics read
+  = "isotonic")`, the default, or `"logistic"`). Until now those metrics read
   the softmax of the scores, which is 0 or 1 to machine precision, so
   `"probability"` was the accuracy rate under another name. The default call
   (`metric = "rate"` for ferns at `leaveout = 0`) is unchanged. Needs

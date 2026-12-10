@@ -68,8 +68,7 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #'   forest, default 100), \code{ferns} (number of ferns, default 500),
 #'   \code{depth} (fern depth, default 5), \code{calibration} (how the ferns' scores
 #'   become class probabilities for every \code{metric} except "rate": "isotonic", the
-#'   default, or "logistic", which has less power in this test; see
-#'   \code{roadrunner::predict.ferns}),
+#'   default, or "logistic"; see \code{roadrunner::predict.ferns}),
 #'   \code{nfolds} (cross-validation folds for the
 #'   elastic net, default 5), \code{alpha} (elastic net mixing, default 0.5),
 #'   \code{cp} (complexity parameter of the decision tree, default 0.01),
@@ -540,10 +539,12 @@ function (method, classifier.args = list(), ferns.classes = FALSE)
             # of log-odds over 500 ferns, so their softmax is 0 or 1 to machine
             # precision; roadrunner calibrates them on the out-of-bag scores.
             # Isotonic by default: it can only keep or flatten the scores'
-            # ordering. The logistic fit has a free slope, so it turns
-            # out-of-bag scores that predict the wrong arm (half of all
-            # permuted labellings) into apparent signal, which widens the
-            # null distribution and costs power.
+            # ordering in every roadrunner build that has type = "prob". The
+            # logistic fit could reverse it until roadrunner held the slope at
+            # zero or above (commit 4bcf29f, still numbered 0.0.0.9075), and a
+            # reversed fit turns out-of-bag scores that predict the wrong arm
+            # (half of all permuted labellings) into apparent signal, which
+            # costs power.
             calibration <- if (is.null(classifier.args$calibration)) "isotonic"
                            else match.arg(classifier.args$calibration, c("isotonic", "logistic"))
             rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
