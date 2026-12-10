@@ -190,6 +190,10 @@ utils::globalVariables(character(0))
 .fastcpt_threads <- function() {
   n_threads <- getOption("fastcpt.num.threads")
   if (!is.null(n_threads)) return(n_threads)
-  if (is.null(.fastcpt_cache$cores)) .fastcpt_cache$cores <- parallel::detectCores() - 1L
+  if (is.null(.fastcpt_cache$cores)) {
+    # one thread on a single-core machine, or when the count cannot be read
+    n_cores <- parallel::detectCores() - 1L
+    .fastcpt_cache$cores <- if (is.na(n_cores) || n_cores < 1L) 1L else n_cores
+  }
   .fastcpt_cache$cores
 }

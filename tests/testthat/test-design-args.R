@@ -322,9 +322,23 @@ test_that("the fitters' thread count follows the option, else one cached lookup"
   expect_identical(MLbalance:::.fastcpt_threads(), 3L)
   withr::local_options(fastcpt.num.threads = NULL)
   n <- MLbalance:::.fastcpt_threads()
-  expect_identical(n, parallel::detectCores() - 1L)
+  expect_identical(n, max(1L, parallel::detectCores() - 1L))
   expect_identical(MLbalance:::.fastcpt_cache$cores, n)
   # the second call reads the cache, not the machine
   local_mocked_bindings(detectCores = function(...) stop("looked up again"), .package = "parallel")
   expect_identical(MLbalance:::.fastcpt_threads(), n)
+})
+
+test_that("the forest runs on one thread when the machine reports one core or none", {
+  cache <- MLbalance:::.fastcpt_cache
+  kept <- cache$cores
+  withr::defer(cache$cores <- kept)
+  withr::local_options(fastcpt.num.threads = NULL)
+  d <- design()
+  for (cores in list(1L, NA_integer_)) {
+    cache$cores <- NULL
+    local_mocked_bindings(detectCores = function(...) cores, .package = "parallel")
+    expect_identical(MLbalance:::.fastcpt_threads(), 1L)
+    expect_s3_class(fastcpt(d$Z, d$W12, class.methods = "forest", perm.N = 5, progress = FALSE), "fastcpt")
+  }
 })
