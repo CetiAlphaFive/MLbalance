@@ -316,3 +316,15 @@ test_that("an early error does not warn about a missing RNG seed", {
   if (!is.null(old)) rm(".Random.seed", envir = globalenv())
   expect_no_warning(try(fastcpt("not a matrix", 1:2), silent = TRUE))
 })
+
+test_that("the fitters' thread count follows the option, else one cached lookup", {
+  withr::local_options(fastcpt.num.threads = 3L)
+  expect_identical(MLbalance:::.fastcpt_threads(), 3L)
+  withr::local_options(fastcpt.num.threads = NULL)
+  n <- MLbalance:::.fastcpt_threads()
+  expect_identical(n, parallel::detectCores() - 1L)
+  expect_identical(MLbalance:::.fastcpt_cache$cores, n)
+  # the second call reads the cache, not the machine
+  local_mocked_bindings(detectCores = function(...) stop("looked up again"), .package = "parallel")
+  expect_identical(MLbalance:::.fastcpt_threads(), n)
+})

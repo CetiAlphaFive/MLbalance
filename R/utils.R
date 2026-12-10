@@ -181,3 +181,15 @@ utils::globalVariables(character(0))
   }
   return(newT)
 }
+
+# Threads for the forest and ferns fitters: the `fastcpt.num.threads` option when
+# set, otherwise all cores but one. parallel::detectCores() starts a shell command
+# on Linux (about a millisecond), and the fitters ask once per permutation, so the
+# count is looked up once per session and kept.
+.fastcpt_cache <- new.env(parent = emptyenv())
+.fastcpt_threads <- function() {
+  n_threads <- getOption("fastcpt.num.threads")
+  if (!is.null(n_threads)) return(n_threads)
+  if (is.null(.fastcpt_cache$cores)) .fastcpt_cache$cores <- parallel::detectCores() - 1L
+  .fastcpt_cache$cores
+}

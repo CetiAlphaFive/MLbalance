@@ -511,7 +511,7 @@ function (method)
         rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
             if (testistrain && !is.null(classifier$oob.prob))
                 return(classifier$oob.prob)
-            n_threads <- getOption("fastcpt.num.threads", parallel::detectCores() - 1L)
+            n_threads <- .fastcpt_threads()
             stats::predict(classifier, .forest_covariates(Z, frames), type = "prob",
                            num.threads = n_threads)$predictions
         }
@@ -669,7 +669,7 @@ function (method, classifier.args = list(), leaveout = 0)
         forest_args <- utils::modifyList(list(num.trees = 100L, probability = TRUE,
                                               splitrule = "extratrees"), user_args)
         rval = function(Z, T, frames = NULL) {
-            n_threads <- getOption("fastcpt.num.threads", parallel::detectCores() - 1L)
+            n_threads <- .fastcpt_threads()
             fit <- do.call(roadrunner::frf, c(
                 list(x = .forest_covariates(Z, frames), y = T, num.threads = n_threads,
                      oob.error = (leaveout == 0),
@@ -691,7 +691,7 @@ function (method, classifier.args = list(), leaveout = 0)
         n_ferns <- if (!is.null(classifier.args$ferns)) classifier.args$ferns else 500L
         fern_depth <- if (!is.null(classifier.args$depth)) classifier.args$depth else 5L
         rval = function(Z, T, frames = NULL) {
-            n_threads <- getOption("fastcpt.num.threads", parallel::detectCores() - 1L)
+            n_threads <- .fastcpt_threads()
             return(roadrunner::ferns(x = .covariate_frame(Z, frames, data.frame), y = T,
                                      ferns = n_ferns, depth = fern_depth,
                                      nthreads = n_threads))
