@@ -61,7 +61,8 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #'   matrix of predicted class probabilities and the treatment factor, and
 #'   returning a single number (larger meaning better classification), may also
 #'   be supplied.
-#' @param ensemble.metric Which test statistic to use for an ensemble classifier composed of all of the individual classifiers. Can be "vote", "mean.mse", "mean.log", or "mean.prob" (default, recommended).
+#' @param ensemble.metric Which test statistic to use for an ensemble classifier composed of the individual classifiers named in \code{ensemble.methods}. Can be "vote", "mean.mse", "mean.log", or "mean.prob" (default, recommended).
+#' @param ensemble.methods Which of the classifiers in \code{class.methods} the ensemble classifier averages. Defaults to all of them. A subset lets the remaining classifiers enter the overall p-value on their own through \code{comb.methods}: for example \code{class.methods = c("forest", "forest.gini", "ferns", "marginal")}, \code{ensemble.methods = c("forest", "forest.gini", "ferns")}, \code{comb.methods = c("ensemble", "marginal")} and \code{comb.method = "min"} take the smaller of two p-values, one from the ensemble of the three learners and one from the best single covariate.
 #' @param paired Do a paired permutation test. The data Z must be ordered such that the first observation with T==1 is paired with the first observation with T==2, the second observation with T==1 is paired with the second observation with T==2, etc. This can be accomplished by either letting the first n/2 rows be the treatment observations, and last n/2 rows being the control observations (in the same order), or by using the first two rows for the first pair, the second two rows for the second pair, etc.
 #' @param perm.N The number of permutations.
 #' @param leaveout.N The number of training set / test set iterations. In each iteration, a random test set is generated. Thus, test sets will typically overlap somewhat. There is one exception: If leaveout = 1 and leaveout.N = n, then a traditional leave-one-out procedure is used (each observation is left out exactly once).
@@ -80,10 +81,10 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #'   Defaults to \code{interactive()}.
 #' @param classifier.args Optional named list of hyperparameters forwarded to the
 #'   classifier training functions. Supported keys: \code{num.trees} (for the
-#'   forest, default 100), \code{ferns} (number of ferns, default 500),
+#'   forests, default 500), \code{ferns} (number of ferns, default 500),
 #'   \code{depth} (fern depth, default 5), \code{calibration} (how the ferns' scores
-#'   become class probabilities for every \code{metric} except "rate": "isotonic", the
-#'   default, or "logistic"; see \code{roadrunner::predict.ferns}),
+#'   become class probabilities for every \code{metric} except "rate": "logistic", the
+#'   default, or "isotonic"; see \code{roadrunner::predict.ferns}),
 #'   \code{nfolds} (cross-validation folds for the
 #'   elastic net, default 5), \code{alpha} (elastic net mixing, default 0.5),
 #'   \code{cp} (complexity parameter of the decision tree, default 0.01),
@@ -96,7 +97,7 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #'   for the forest backend, \code{alpha} is never forwarded to it, and
 #'   \code{formula}, \code{data}, \code{x}, \code{y} and \code{num.threads}
 #'   are set internally. The forest backend defaults to a probability forest of
-#'   100 extremely-randomized trees (\code{probability = TRUE},
+#'   500 extremely-randomized trees (\code{probability = TRUE},
 #'   \code{splitrule = "extratrees"}), which takes missing values.
 #'   \code{write.forest} and \code{oob.error} are managed automatically and
 #'   cannot be overridden: at \code{leaveout = 0} the out-of-bag path stores no
@@ -134,7 +135,8 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #' @keywords multivariate
 fastcpt <-
 function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
-    ensemble.metric = "mean.prob", paired = FALSE, clusters = NULL, blocks = NULL,
+    ensemble.metric = "mean.prob", ensemble.methods = class.methods,
+    paired = FALSE, clusters = NULL, blocks = NULL,
     perm.N = 1000,
     leaveout.N = 100, comb.methods = c(class.methods, "ensemble"),
     comb.method = "fisher", R.seed = 1995, ranger.seed = 1995, parallel = FALSE,
@@ -226,6 +228,12 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
         metric = .getmetric(metric)
     if (is.character(ensemble.metric))
         ensemble.metric = .getensemble.metric(ensemble.metric)
+    # The ensemble may average a subset of the classifiers.
+    if (!is.character(ensemble.methods) || !length(ensemble.methods) || anyNA(ensemble.methods) ||
+        anyDuplicated(ensemble.methods) || !all(ensemble.methods %in% class.methods))
+        stop("ensemble.methods must name classifiers in class.methods, each once.", call. = FALSE)
+    if (!setequal(ensemble.methods, class.methods))
+        ensemble.metric = .subset_ensemble(ensemble.metric, match(ensemble.methods, class.methods))
     if (is.character(comb.method))
         comb.method = .getcombmethod(comb.method)
     if ((leaveout > 0) && (leaveout < 1))
@@ -363,7 +371,8 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
         result <- list(pval = pval, teststat = stats::setNames(teststat, colnames(nulldist)),
             nulldist = nulldist,
             pvals = pvals,
-            class.methods = class.methods, metric = metric,
+            class.methods = class.methods, ensemble.methods = ensemble.methods,
+            comb.methods = comb.methods, metric = metric,
             metric_name = metric_name, perm.N = perm.N,
             alpha = alpha, clusters = clusters, blocks = blocks)
     }
@@ -444,6 +453,17 @@ function (comb.method)
 }
 
 #' @keywords internal
+#' The ensemble statistic over a subset of the classifiers
+#'
+#' `class.output` is units x classifiers x arms; `idx` picks the classifiers.
+#' Built here, not inside fastcpt(), so that the function sent to parallel
+#' workers carries only the statistic and the indices.
+#' @noRd
+.subset_ensemble <- function(ensemble.metric, idx) {
+    force(ensemble.metric); force(idx)
+    function(class.output, T) ensemble.metric(class.output[, idx, , drop = FALSE], T)
+}
+
 #' @noRd
 .getensemble.metric <-
 function (ensemble.metric)
@@ -554,15 +574,13 @@ function (method, classifier.args = list(), ferns.classes = FALSE)
             # Every other statistic reads probabilities. Fern scores are sums
             # of log-odds over 500 ferns, so their softmax is 0 or 1 to machine
             # precision; roadrunner calibrates them on the out-of-bag scores.
-            # Isotonic by default: it can only keep or flatten the scores'
-            # ordering in every roadrunner build that has type = "prob". The
-            # logistic fit could reverse it until roadrunner held the slope at
-            # zero or above (commit 4bcf29f, still numbered 0.0.0.9075), and a
-            # reversed fit turns out-of-bag scores that predict the wrong arm
+            # Logistic by default. roadrunner holds its slope at zero or above
+            # from 0.0.0.9076 (the version DESCRIPTION requires): before that a
+            # reversed fit turned out-of-bag scores that predict the wrong arm
             # (half of all permuted labellings) into apparent signal, which
-            # costs power.
-            calibration <- if (is.null(classifier.args$calibration)) "isotonic"
-                           else match.arg(classifier.args$calibration, c("isotonic", "logistic"))
+            # cost power.
+            calibration <- if (is.null(classifier.args$calibration)) "logistic"
+                           else match.arg(classifier.args$calibration, c("logistic", "isotonic"))
             rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
                 if (testistrain)
                     prob <- stats::predict(classifier, type = "prob", calibration = calibration)
@@ -707,7 +725,7 @@ function (method, classifier.args = list(), leaveout = 0)
         # A probability forest of extremely-randomized trees by default, with
         # roadrunner's minimum node size of 10 and one random split per
         # candidate variable. Its extratrees takes missing values.
-        forest_args <- utils::modifyList(list(num.trees = 100L, probability = TRUE,
+        forest_args <- utils::modifyList(list(num.trees = 500L, probability = TRUE,
                                               splitrule = "extratrees"), user_args)
         # "forest.gini" shares every setting with "forest" but the split rule.
         if (method == "forest.gini") forest_args$splitrule <- "gini"

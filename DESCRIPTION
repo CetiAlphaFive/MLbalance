@@ -11,7 +11,7 @@ License: GPL-3 + file LICENSE
 Depends: R (>= 4.1.0)
 Imports:
     estimatr,
-    roadrunner (>= 0.0.0.9075)
+    roadrunner (>= 0.0.0.9076)
 SystemRequirements: C++17
 Suggests:
     distributional,

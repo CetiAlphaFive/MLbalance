@@ -169,6 +169,10 @@ summary.fastcpt <- function(object, ...) {
       cat(sprintf("  %-28s  stat: %.4f  p: %.4f\n",
           "Ensemble", object$teststat[length(object$teststat)],
           object$pvals["ensemble"]))
+      # An ensemble over a subset of the classifiers names its members
+      if (!is.null(object$ensemble.methods) &&
+          !setequal(object$ensemble.methods, setdiff(methods, "ensemble")))
+        cat(sprintf("    (ensemble of: %s)\n", paste(object$ensemble.methods, collapse = ", ")))
     }
   }
 

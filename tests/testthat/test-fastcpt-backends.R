@@ -181,14 +181,14 @@ test_that("ferns take the calibration from classifier.args", {
   Z <- matrix(rnorm(n * 5), n, 5)
   W <- rbinom(n, 1, plogis(Z[, 1]))
 
-  iso  <- fastcpt(Z, W, class.methods = "ferns", metric = "probability", perm.N = 20, progress = FALSE)
+  logi <- fastcpt(Z, W, class.methods = "ferns", metric = "probability", perm.N = 20, progress = FALSE)
   same <- fastcpt(Z, W, class.methods = "ferns", metric = "probability", perm.N = 20, progress = FALSE,
-                  classifier.args = list(calibration = "isotonic"))
-  logi <- fastcpt(Z, W, class.methods = "ferns", metric = "probability", perm.N = 20, progress = FALSE,
                   classifier.args = list(calibration = "logistic"))
+  iso  <- fastcpt(Z, W, class.methods = "ferns", metric = "probability", perm.N = 20, progress = FALSE,
+                  classifier.args = list(calibration = "isotonic"))
 
-  # isotonic is the default
-  expect_identical(iso$teststat, same$teststat)
+  # logistic is the default
+  expect_identical(logi$teststat, same$teststat)
   expect_false(isTRUE(all.equal(logi$teststat, iso$teststat)))
   expect_error(fastcpt(Z, W, class.methods = "ferns", metric = "probability", perm.N = 5, progress = FALSE,
                        classifier.args = list(calibration = "platt")), "should be one of")
@@ -337,4 +337,44 @@ test_that("marginal sees a covariate that is missing more often in one arm", {
   Z2 <- data.frame(a = rnorm(n), g = factor(ifelse(stats::runif(n) < ifelse(W == 1, 0.6, 0.2), "x",
                                                    sample(c("y", "z"), n, replace = TRUE))))
   expect_lt(fastcpt(Z2, W, class.methods = "marginal", perm.N = 200, progress = FALSE)$pval, 0.05)
+})
+
+# FASTCPT: ensemble over a subset of the classifiers
+# ============================================================================
+
+test_that("ensemble.methods averages a subset of the classifiers", {
+  set.seed(11)
+  n <- 120
+  Z <- matrix(rnorm(n * 4), n, 4)
+  W <- rbinom(n, 1, plogis(0.8 * Z[, 1]))
+  run <- function(...) fastcpt(Z, W, metric = "probability", perm.N = 30, progress = FALSE, ...)
+  cm <- c("ferns", "lm", "marginal")
+
+  full <- run(class.methods = cm)
+  same <- run(class.methods = cm, ensemble.methods = rev(cm))
+  expect_identical(full$pvals, same$pvals)
+
+  # the subset ensemble equals the full ensemble of a call with those classifiers
+  # alone: its statistic for the data, and (same seeds, same labels) under permutation
+  sub <- run(class.methods = cm, ensemble.methods = c("ferns", "lm"), comb.method = "min",
+             comb.methods = c("ensemble", "marginal"))
+  two <- run(class.methods = c("ferns", "lm"))
+  expect_equal(unname(sub$teststat["ensemble"]), unname(two$teststat["ensemble"]))
+  expect_equal(unname(sub$teststat["ensemble"]), mean(sub$teststat[c("ferns", "lm")]))
+  expect_equal(sub$nulldist[, "ensemble"], rowMeans(sub$nulldist[, c("ferns", "lm")]))
+  expect_identical(sub$ensemble.methods, c("ferns", "lm"))
+
+  # the overall p-value is the smallest of the two, calibrated by permutation
+  np <- function(x) 1 - (rank(x, ties.method = "min") - 1) / length(x)
+  null.min <- pmin(np(sub$nulldist[, "ensemble"]), np(sub$nulldist[, "marginal"]))
+  expect_equal(sub$pval, (sum(null.min <= min(sub$pvals[c("ensemble", "marginal")])) + 1) / 31)
+
+  # one classifier in the ensemble is that classifier
+  one <- run(class.methods = cm, ensemble.methods = "lm")
+  expect_equal(unname(one$teststat["ensemble"]), unname(one$teststat["lm"]))
+  expect_output(print(summary(sub)), "ensemble of: ferns, lm")
+
+  expect_error(run(class.methods = cm, ensemble.methods = "forest"), "ensemble.methods")
+  expect_error(run(class.methods = cm, ensemble.methods = c("lm", "lm")), "ensemble.methods")
+  expect_error(run(class.methods = cm, ensemble.methods = character()), "ensemble.methods")
 })

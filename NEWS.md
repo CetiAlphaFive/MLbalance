@@ -1,5 +1,25 @@
 # MLbalance (development version)
 
+## Ensembles over a subset, 500 trees, logistic ferns calibration
+
+* `fastcpt()` gains `ensemble.methods`: the classifiers the ensemble averages,
+  by default all of `class.methods`. With a subset, the others can enter the
+  overall p-value on their own. `class.methods = c("forest", "forest.gini",
+  "ferns", "marginal")`, `ensemble.methods = c("forest", "forest.gini",
+  "ferns")`, `comb.methods = c("ensemble", "marginal")`, `comb.method = "min"`
+  and `metric = "probability"` take the smaller of two p-values: one from the
+  ensemble of the three learners, one from the best single covariate.
+* The classifier forests (`"forest"`, `"forest.gini"`) now grow 500 trees by
+  default instead of 100 (`classifier.args = list(num.trees = )` changes it).
+  They take about five times as long, and results differ from earlier
+  versions for the same seed. The causal and propensity forests in
+  `balance()` are unchanged.
+* Ferns probabilities are now calibrated with `calibration = "logistic"` by
+  default instead of `"isotonic"`. MLbalance requires roadrunner 0.0.0.9076,
+  the first version that keeps the logistic slope at zero or above. This
+  changes results for ferns under every `metric` except `"rate"`; the default
+  call (`metric = "rate"` for ferns at `leaveout = 0`) is unchanged.
+
 ## Fitters move to roadrunner
 
 MLbalance is moving its model fitting to the roadrunner package. Results from

@@ -14,6 +14,7 @@ fastcpt(
   class.methods = "ferns",
   metric = NULL,
   ensemble.metric = "mean.prob",
+  ensemble.methods = class.methods,
   paired = FALSE,
   clusters = NULL,
   blocks = NULL,
@@ -56,7 +57,9 @@ matrix of predicted class probabilities and the treatment factor, and
 returning a single number (larger meaning better classification), may also
 be supplied.}
 
-\item{ensemble.metric}{Which test statistic to use for an ensemble classifier composed of all of the individual classifiers. Can be "vote", "mean.mse", "mean.log", or "mean.prob" (default, recommended).}
+\item{ensemble.metric}{Which test statistic to use for an ensemble classifier composed of the individual classifiers named in \code{ensemble.methods}. Can be "vote", "mean.mse", "mean.log", or "mean.prob" (default, recommended).}
+
+\item{ensemble.methods}{Which of the classifiers in \code{class.methods} the ensemble classifier averages. Defaults to all of them. A subset lets the remaining classifiers enter the overall p-value on their own through \code{comb.methods}: for example \code{class.methods = c("forest", "forest.gini", "ferns", "marginal")}, \code{ensemble.methods = c("forest", "forest.gini", "ferns")}, \code{comb.methods = c("ensemble", "marginal")} and \code{comb.method = "min"} take the smaller of two p-values, one from the ensemble of the three learners and one from the best single covariate.}
 
 \item{paired}{Do a paired permutation test. The data Z must be ordered such that the first observation with T==1 is paired with the first observation with T==2, the second observation with T==1 is paired with the second observation with T==2, etc. This can be accomplished by either letting the first n/2 rows be the treatment observations, and last n/2 rows being the control observations (in the same order), or by using the first two rows for the first pair, the second two rows for the second pair, etc.}
 
@@ -90,10 +93,10 @@ Defaults to \code{interactive()}.}
 
 \item{classifier.args}{Optional named list of hyperparameters forwarded to the
 classifier training functions. Supported keys: \code{num.trees} (for the
-forest, default 100), \code{ferns} (number of ferns, default 500),
+forests, default 500), \code{ferns} (number of ferns, default 500),
 \code{depth} (fern depth, default 5), \code{calibration} (how the ferns' scores
-become class probabilities for every \code{metric} except "rate": "isotonic", the
-default, or "logistic"; see \code{roadrunner::predict.ferns}),
+become class probabilities for every \code{metric} except "rate": "logistic", the
+default, or "isotonic"; see \code{roadrunner::predict.ferns}),
 \code{nfolds} (cross-validation folds for the
 elastic net, default 5), \code{alpha} (elastic net mixing, default 0.5),
 \code{cp} (complexity parameter of the decision tree, default 0.01),
@@ -106,7 +109,7 @@ For \code{class.methods = "forest"} and \code{"forest.gini"}, any argument accep
 for the forest backend, \code{alpha} is never forwarded to it, and
 \code{formula}, \code{data}, \code{x}, \code{y} and \code{num.threads}
 are set internally. The forest backend defaults to a probability forest of
-100 extremely-randomized trees (\code{probability = TRUE},
+500 extremely-randomized trees (\code{probability = TRUE},
 \code{splitrule = "extratrees"}), which takes missing values.
 \code{write.forest} and \code{oob.error} are managed automatically and
 cannot be overridden: at \code{leaveout = 0} the out-of-bag path stores no
