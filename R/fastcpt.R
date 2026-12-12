@@ -30,6 +30,16 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #'     covariates. Unordered factors enter as one indicator per level, ordered
 #'     factors as their level number, and every covariate with missing values
 #'     adds an indicator of being missing
+#'   \item \code{"marginal2"} — the single second moment that separates the
+#'     arms best: \code{"marginal"} applied to the squares and pairwise
+#'     products of its (centred) columns, a permutation max-t test over
+#'     variances and covariances. It sees arms that differ in how covariates
+#'     vary together when their means are balanced, and imbalance that runs
+#'     through a product of two covariates or the square of one. With more
+#'     than 5,000 such columns only the squares are used. Under
+#'     \code{metric = "probability"} its fitted values are scored without
+#'     clipping to the unit interval, which makes the test exactly the max-t
+#'     test
 #'   \item \code{"rpart"} — CART decision tree (\code{roadrunner::cart})
 #'   \item \code{"lda"} — linear discriminant analysis (\code{roadrunner::lda})
 #'   \item \code{"qda"} — quadratic discriminant analysis (\code{roadrunner::qda})
@@ -49,7 +59,7 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #' @param Z The data. An n by p matrix, where n is the number of observations, and p is the number of covariates.
 #' @param T The treatment variable. Is converted to a factor; unused factor levels are dropped.
 #' @param leaveout The number of observations from each treatment group to include in the test set. If 0, no data is left out and the in-sample test statistic is used. (See note below.) If an integer greater than or equal to 1, the number of observations from each treatment group to leave out. Values between 0 and 1 are converted to \code{ceiling(min(table(T))*leaveout)}. Must be smaller than the smallest treatment group.
-#' @param class.methods A character vector of the different classification methods to use. Can be "forest", "forest.gini", "ferns", "glmnet2", "lm", "marginal", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well.
+#' @param class.methods A character vector of the different classification methods to use. Can be "forest", "forest.gini", "ferns", "glmnet2", "lm", "marginal", "marginal2", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well.
 #' @param metric Which test statistic to use. Can be "rate" (classification
 #'   accuracy), "mse", "logscore", or "probability". If left \code{NULL} (the
 #'   default) the metric is auto-selected: out-of-bag backends ("forest",
@@ -62,7 +72,7 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #'   returning a single number (larger meaning better classification), may also
 #'   be supplied.
 #' @param ensemble.metric Which test statistic to use for an ensemble classifier composed of the individual classifiers named in \code{ensemble.methods}. Can be "vote", "mean.mse", "mean.log", or "mean.prob" (default, recommended).
-#' @param ensemble.methods Which of the classifiers in \code{class.methods} the ensemble classifier averages. Defaults to all of them. A subset lets the remaining classifiers enter the overall p-value on their own through \code{comb.methods}: for example \code{class.methods = c("forest", "forest.gini", "ferns", "marginal")}, \code{ensemble.methods = c("forest", "forest.gini", "ferns")}, \code{comb.methods = c("ensemble", "marginal")} and \code{comb.method = "min"} take the smaller of two p-values, one from the ensemble of the three learners and one from the best single covariate.
+#' @param ensemble.methods Which of the classifiers in \code{class.methods} the ensemble classifier averages. Defaults to all of them. A subset lets the remaining classifiers enter the overall p-value on their own through \code{comb.methods}: for example \code{class.methods = c("forest", "forest.gini", "ferns", "marginal")}, \code{ensemble.methods = c("forest", "forest.gini", "ferns")}, \code{comb.methods = c("ensemble", "marginal")} and \code{comb.method = "min"} take the smaller of two p-values, one from the ensemble of the three learners and one from the best single covariate. Adding \code{"lm"} and \code{"marginal2"} to \code{class.methods} and \code{comb.methods} gives four views: the learners' ensemble, the best single covariate, all covariates jointly, and the best single second moment.
 #' @param paired Do a paired permutation test. The data Z must be ordered such that the first observation with T==1 is paired with the first observation with T==2, the second observation with T==1 is paired with the second observation with T==2, etc. This can be accomplished by either letting the first n/2 rows be the treatment observations, and last n/2 rows being the control observations (in the same order), or by using the first two rows for the first pair, the second two rows for the second pair, etc.
 #' @param perm.N The number of permutations.
 #' @param leaveout.N The number of training set / test set iterations. In each iteration, a random test set is generated. Thus, test sets will typically overlap somewhat. There is one exception: If leaveout = 1 and leaveout.N = n, then a traditional leave-one-out procedure is used (each observation is left out exactly once).
@@ -223,7 +233,8 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     # The ferns' predictions depend on the statistic: "rate" scores their
     # predicted classes, every other statistic their calibrated probabilities.
     test.methods = .gettestmethods(class.methods, classifier.args,
-                                   ferns.classes = identical(metric_name, "rate"))
+                                   ferns.classes = identical(metric_name, "rate"),
+                                   raw.fit = identical(metric_name, "probability"))
     if (is.character(metric))
         metric = .getmetric(metric)
     if (is.character(ensemble.metric))
@@ -249,7 +260,8 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     # At leaveout = 0 every fit and prediction uses all of Z: build its data
     # frames once here rather than once per fit and per prediction.
     frames <- if (leaveout == 0) .fit_frames(Z, T, lm = "lm" %in% class.methods,
-                                             marginal = "marginal" %in% class.methods) else NULL
+                                             marginal = "marginal" %in% class.methods,
+                                             marginal2 = "marginal2" %in% class.methods) else NULL
 
     # Get test statistic for real data
     teststat <- .getteststat(Z, T, leaveout, train.methods, test.methods, metric, ensemble.metric, leaveout.N,
@@ -452,18 +464,19 @@ function (comb.method)
     meanprob
 }
 
-#' @keywords internal
 #' The ensemble statistic over a subset of the classifiers
 #'
 #' `class.output` is units x classifiers x arms; `idx` picks the classifiers.
 #' Built here, not inside fastcpt(), so that the function sent to parallel
 #' workers carries only the statistic and the indices.
+#' @keywords internal
 #' @noRd
 .subset_ensemble <- function(ensemble.metric, idx) {
     force(ensemble.metric); force(idx)
     function(class.output, T) ensemble.metric(class.output[, idx, , drop = FALSE], T)
 }
 
+#' @keywords internal
 #' @noRd
 .getensemble.metric <-
 function (ensemble.metric)
@@ -547,7 +560,7 @@ function (metric)
 #' @keywords internal
 #' @noRd
 .gettestmethod <-
-function (method, classifier.args = list(), ferns.classes = FALSE)
+function (method, classifier.args = list(), ferns.classes = FALSE, raw.fit = FALSE)
 {
     if (method %in% c("forest", "forest.gini")) {
         # Out-of-bag class probabilities on the training rows, probabilities
@@ -616,15 +629,29 @@ function (method, classifier.args = list(), ferns.classes = FALSE)
             .lm_probs(.lm_matrix(Z, classifier$prep) %*% classifier$coef)
         }
     }
-    else if (method == "marginal") {
+    else if (method %in% c("marginal", "marginal2")) {
+        second <- method == "marginal2"
+        # Under "probability" the second-moment fit is scored as it is, not
+        # clipped to [0, 1]: the statistic is then a constant plus the largest
+        # squared slope, so the test is exactly the max-t test. Products of
+        # skewed covariates have rows of high leverage, where clipping would
+        # change the ordering of the permutations. The rows still sum to one.
+        probs <- if (second && raw.fit) identity else .lm_probs
         rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
-            if (testistrain) return(.lm_probs(classifier$fitted))
+            if (testistrain) return(probs(classifier$fitted))
             n <- nrow(Z)
             base <- matrix(classifier$ybar, n, length(classifier$ybar), byrow = TRUE)
             if (is.na(classifier$j)) return(base)
             D <- classifier$design
-            x <- .marginal_matrix(Z, D$prep)[, D$keep, drop = FALSE][, classifier$j]
-            .lm_probs(base + outer((x - D$center[classifier$j]) / D$norm[classifier$j], classifier$slope))
+            x <- if (second) {
+                # held-out rows get the training rows' first-order scaling, then
+                # the same squares and products
+                F1 <- D$first
+                X1 <- .marginal_matrix(Z, F1$prep)[, F1$keep, drop = FALSE]
+                X1 <- sweep(sweep(X1, 2L, F1$center), 2L, F1$norm, "/")
+                .marginal2_columns(X1, D$spec)[, D$keep, drop = FALSE][, classifier$j]
+            } else .marginal_matrix(Z, D$prep)[, D$keep, drop = FALSE][, classifier$j]
+            probs(base + outer((x - D$center[classifier$j]) / D$norm[classifier$j], classifier$slope))
         }
     }
     else if (method == "rpart") {
@@ -656,11 +683,11 @@ function (method, classifier.args = list(), ferns.classes = FALSE)
 #' @keywords internal
 #' @noRd
 .gettestmethods <-
-function (class.methods, classifier.args = list(), ferns.classes = FALSE)
+function (class.methods, classifier.args = list(), ferns.classes = FALSE, raw.fit = FALSE)
 {
     test.methods = list()
     for (i in seq_along(class.methods))
-        test.methods[[i]] = .gettestmethod(class.methods[i], classifier.args, ferns.classes)
+        test.methods[[i]] = .gettestmethod(class.methods[i], classifier.args, ferns.classes, raw.fit)
     return(test.methods)
 }
 
@@ -792,13 +819,18 @@ function (method, classifier.args = list(), leaveout = 0)
             list(fitted = y - qr.resid(lm.qr, y), coef = coef, prep = prep)
         }
     }
-    else if (method == "marginal") {
+    else if (method %in% c("marginal", "marginal2")) {
+        # "marginal2" is "marginal" on another set of columns: the squares and
+        # pairwise products of the first-order columns.
+        design <- if (method == "marginal2") .marginal2_design else .marginal_design
+        slot <- method
         rval = function(Z, T, frames = NULL) {
             # Least squares of every arm's 0/1 indicator on each column alone:
             # with centred, unit-length columns the slopes are one cross
             # product, and the column with the largest explained sum of
             # squares is the one whose fit scores highest under "probability".
-            D <- if (!is.null(frames$marginal)) frames$marginal else .marginal_design(Z)
+            cached <- !is.null(frames[[slot]])
+            D <- if (cached) frames[[slot]] else design(Z)
             K <- nlevels(T)
             Y <- outer(as.integer(T), seq_len(K), "==") + 0
             ybar <- colMeans(Y)
@@ -808,7 +840,7 @@ function (method, classifier.args = list(), leaveout = 0)
             slopes <- crossprod(D$Xs, Y)
             j <- which.max(rowSums(slopes^2))
             list(fitted = fitted + outer(D$Xs[, j], slopes[j, ]), ybar = ybar, j = j,
-                 slope = slopes[j, ], design = if (is.null(frames$marginal)) D else NULL)
+                 slope = slopes[j, ], design = if (cached) NULL else D)
         }
     }
     else if (method == "rpart") {
@@ -880,13 +912,49 @@ function (trnZ, trnT, train.methods, frames = NULL)
 #' matrix (`.lm_matrix()`), the factorization `lm()` would repeat on every fit.
 #' @keywords internal
 #' @noRd
-.fit_frames <- function(Z, T, lm = FALSE, marginal = FALSE) {
+.fit_frames <- function(Z, T, lm = FALSE, marginal = FALSE, marginal2 = FALSE) {
     frames <- list(xy = data.frame(T = T, Z), x = data.frame(Z))
     if (lm)
         frames$lm.qr <- qr(if (.is_plain_matrix(Z)) cbind(1, Z) else .lm_matrix(Z, .lm_prep(Z)),
                            tol = 1e-07)
     if (marginal) frames$marginal <- .marginal_design(Z)
+    if (marginal2) frames$marginal2 <- .marginal2_design(Z)
     frames
+}
+
+#' The "marginal2" classifier's design: second moments of the "marginal" columns
+#'
+#' The columns are the squares and the pairwise products of the centred,
+#' unit-length first-order columns (`.marginal_design()`), themselves centred
+#' and scaled to unit length. A product's mean differs between arms when a
+#' covariance does, a square's when a variance does. The square of a
+#' two-valued column repeats its first moment and is left out. With more than
+#' `cap` columns only the squares are kept. `first` and `spec` are what
+#' held-out rows need to get the same columns.
+#' @keywords internal
+#' @noRd
+.marginal2_design <- function(Z, cap = 5000L) {
+    first <- .marginal_design(Z)
+    X <- first$Xs
+    q <- ncol(X)
+    sq <- which(apply(X, 2L, function(v) length(unique(v)) > 2L))
+    ij <- if (q >= 2L && q * (q - 1L) / 2L + length(sq) <= cap) utils::combn(q, 2L) else NULL
+    spec <- list(sq = sq, ij = ij)
+    P <- .marginal2_columns(X, spec)
+    center <- colMeans(P)
+    Pc <- sweep(P, 2L, center)
+    norm <- sqrt(colSums(Pc^2))
+    keep <- norm > 1e-10
+    list(Xs = sweep(Pc[, keep, drop = FALSE], 2L, norm[keep], "/"), first = first, spec = spec,
+         keep = keep, center = center[keep], norm = norm[keep])
+}
+
+#' Squares and pairwise products of the columns of X, laid out by `spec`
+#' @keywords internal
+#' @noRd
+.marginal2_columns <- function(X, spec) {
+    cbind(X[, spec$sq, drop = FALSE]^2,
+          if (!is.null(spec$ij)) X[, spec$ij[1L, ], drop = FALSE] * X[, spec$ij[2L, ], drop = FALSE])
 }
 
 #' How the "marginal" classifier turns each covariate into columns: an

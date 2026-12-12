@@ -92,6 +92,7 @@ summary.fastcpt <- function(object, ...) {
     "glmnet2" = "Elastic Net (2-way)",
     "lm" = "Linear Probability Model",
     "marginal" = "Best Single Covariate (max-t)",
+    "marginal2" = "Best Single Second Moment (max-t)",
     "rpart" = "Decision Tree (CART)",
     "lda" = "Linear Discriminant Analysis",
     "qda" = "Quadratic Discriminant Analysis",

@@ -43,7 +43,7 @@ fastcpt(
 
 \item{leaveout}{The number of observations from each treatment group to include in the test set. If 0, no data is left out and the in-sample test statistic is used. (See note below.) If an integer greater than or equal to 1, the number of observations from each treatment group to leave out. Values between 0 and 1 are converted to \code{ceiling(min(table(T))*leaveout)}. Must be smaller than the smallest treatment group.}
 
-\item{class.methods}{A character vector of the different classification methods to use. Can be "forest", "forest.gini", "ferns", "glmnet2", "lm", "marginal", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well.}
+\item{class.methods}{A character vector of the different classification methods to use. Can be "forest", "forest.gini", "ferns", "glmnet2", "lm", "marginal", "marginal2", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well.}
 
 \item{metric}{Which test statistic to use. Can be "rate" (classification
 accuracy), "mse", "logscore", or "probability". If left \code{NULL} (the
@@ -59,7 +59,7 @@ be supplied.}
 
 \item{ensemble.metric}{Which test statistic to use for an ensemble classifier composed of the individual classifiers named in \code{ensemble.methods}. Can be "vote", "mean.mse", "mean.log", or "mean.prob" (default, recommended).}
 
-\item{ensemble.methods}{Which of the classifiers in \code{class.methods} the ensemble classifier averages. Defaults to all of them. A subset lets the remaining classifiers enter the overall p-value on their own through \code{comb.methods}: for example \code{class.methods = c("forest", "forest.gini", "ferns", "marginal")}, \code{ensemble.methods = c("forest", "forest.gini", "ferns")}, \code{comb.methods = c("ensemble", "marginal")} and \code{comb.method = "min"} take the smaller of two p-values, one from the ensemble of the three learners and one from the best single covariate.}
+\item{ensemble.methods}{Which of the classifiers in \code{class.methods} the ensemble classifier averages. Defaults to all of them. A subset lets the remaining classifiers enter the overall p-value on their own through \code{comb.methods}: for example \code{class.methods = c("forest", "forest.gini", "ferns", "marginal")}, \code{ensemble.methods = c("forest", "forest.gini", "ferns")}, \code{comb.methods = c("ensemble", "marginal")} and \code{comb.method = "min"} take the smaller of two p-values, one from the ensemble of the three learners and one from the best single covariate. Adding \code{"lm"} and \code{"marginal2"} to \code{class.methods} and \code{comb.methods} gives four views: the learners' ensemble, the best single covariate, all covariates jointly, and the best single second moment.}
 
 \item{paired}{Do a paired permutation test. The data Z must be ordered such that the first observation with T==1 is paired with the first observation with T==2, the second observation with T==1 is paired with the second observation with T==2, etc. This can be accomplished by either letting the first n/2 rows be the treatment observations, and last n/2 rows being the control observations (in the same order), or by using the first two rows for the first pair, the second two rows for the second pair, etc.}
 
@@ -164,6 +164,16 @@ permutation, which makes the test a permutation max-t test over the
 covariates. Unordered factors enter as one indicator per level, ordered
 factors as their level number, and every covariate with missing values
 adds an indicator of being missing
+\item \code{"marginal2"} — the single second moment that separates the
+arms best: \code{"marginal"} applied to the squares and pairwise
+products of its (centred) columns, a permutation max-t test over
+variances and covariances. It sees arms that differ in how covariates
+vary together when their means are balanced, and imbalance that runs
+through a product of two covariates or the square of one. With more
+than 5,000 such columns only the squares are used. Under
+\code{metric = "probability"} its fitted values are scored without
+clipping to the unit interval, which makes the test exactly the max-t
+test
 \item \code{"rpart"} — CART decision tree (\code{roadrunner::cart})
 \item \code{"lda"} — linear discriminant analysis (\code{roadrunner::lda})
 \item \code{"qda"} — quadratic discriminant analysis (\code{roadrunner::qda})

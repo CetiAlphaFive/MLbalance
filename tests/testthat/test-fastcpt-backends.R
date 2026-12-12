@@ -378,3 +378,55 @@ test_that("ensemble.methods averages a subset of the classifiers", {
   expect_error(run(class.methods = cm, ensemble.methods = c("lm", "lm")), "ensemble.methods")
   expect_error(run(class.methods = cm, ensemble.methods = character()), "ensemble.methods")
 })
+
+# ---- marginal2 backend: the best single second moment --------------------------
+
+test_that("marginal2 is a max-t test over squares and pairwise products", {
+  set.seed(5)
+  n <- 300
+  W <- rep(c(0, 1), each = n / 2)
+  Z <- matrix(rnorm(n * 3), n, 3)
+  # arm 1: covariates 1 and 2 correlated, same means and variances
+  Z[W == 1, 2] <- 0.8 * Z[W == 1, 1] + sqrt(1 - 0.8^2) * Z[W == 1, 2]
+  second <- fastcpt(Z, W, class.methods = "marginal2", perm.N = 200, progress = FALSE)
+  first <- fastcpt(Z, W, class.methods = "marginal", perm.N = 200, progress = FALSE)
+  expect_lt(second$pval, 0.05)
+  expect_gt(first$pval, 0.05)
+
+  # the statistic by hand: squares and products of the centred unit-length columns
+  X <- scale(Z, scale = FALSE); X <- sweep(X, 2, sqrt(colSums(X^2)), "/")
+  P <- cbind(X^2, X[, 1] * X[, 2], X[, 1] * X[, 3], X[, 2] * X[, 3])
+  P <- scale(P, scale = FALSE); P <- sweep(P, 2, sqrt(colSums(P^2)), "/")
+  Y <- cbind(W == 0, W == 1) + 0
+  expect_equal(unname(second$teststat[1]), sum(colMeans(Y)^2) + max(rowSums(crossprod(P, Y)^2)) / n)
+})
+
+test_that("marginal2 takes factors, missing values, several arms and held-out rows", {
+  set.seed(6)
+  n <- 120
+  Z <- data.frame(a = rnorm(n), b = rnorm(n), f = factor(sample(c("x", "y", "z"), n, TRUE)), g = rbinom(n, 1, 0.5))
+  Z$a[sample(n, 10)] <- NA
+  W <- rbinom(n, 1, 0.5)
+  run <- function(...) suppressWarnings(fastcpt(Z, W, class.methods = "marginal2", progress = FALSE, ...))
+  full <- run(perm.N = 30)
+  expect_true(is.finite(full$pval))
+  expect_false(anyNA(full$nulldist))
+  three <- suppressWarnings(fastcpt(Z, rep(c("a", "b", "c"), 40), class.methods = "marginal2", perm.N = 30, progress = FALSE))
+  expect_true(is.finite(three$pval))
+  held <- run(perm.N = 20, leaveout = 10, leaveout.N = 3)
+  expect_true(is.finite(held$pval))
+
+  # the square of a two-valued column is left out; a small cap keeps squares only
+  D <- MLbalance:::.marginal2_design(data.frame(a = rnorm(50), g = rbinom(50, 1, 0.5)))
+  expect_equal(unname(D$spec$sq), 1L)
+  expect_equal(ncol(D$Xs), 2L)
+  D2 <- MLbalance:::.marginal2_design(matrix(rnorm(200), 50, 4), cap = 5L)
+  expect_null(D2$spec$ij)
+  expect_equal(ncol(D2$Xs), 4L)
+
+  four <- suppressWarnings(fastcpt(Z, W, class.methods = c("ferns", "marginal", "lm", "marginal2"), metric = "probability",
+                                   ensemble.methods = "ferns", comb.method = "min",
+                                   comb.methods = c("ensemble", "marginal", "lm", "marginal2"), perm.N = 20, progress = FALSE))
+  expect_named(four$pvals, c("ferns", "marginal", "lm", "marginal2", "ensemble"))
+  expect_output(print(summary(four)), "Best Single Second Moment")
+})

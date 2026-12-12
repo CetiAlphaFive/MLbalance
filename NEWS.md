@@ -9,6 +9,16 @@
   "ferns")`, `comb.methods = c("ensemble", "marginal")`, `comb.method = "min"`
   and `metric = "probability"` take the smaller of two p-values: one from the
   ensemble of the three learners, one from the best single covariate.
+* New classifier `"marginal2"`: the best single second moment. It is
+  `"marginal"` applied to the squares and pairwise products of its centred
+  columns, a permutation max-t test over variances and covariances, for arms
+  that differ in how covariates vary together, or through a product of two
+  covariates or the square of one. With more than 5,000 such columns only the
+  squares are used. Four views in one call: `class.methods = c("forest",
+  "forest.gini", "ferns", "marginal", "lm", "marginal2")`, `ensemble.methods =
+  c("forest", "forest.gini", "ferns")`, `comb.methods = c("ensemble",
+  "marginal", "lm", "marginal2")`, `comb.method = "min"`, `metric =
+  "probability"`.
 * The classifier forests (`"forest"`, `"forest.gini"`) now grow 500 trees by
   default instead of 100 (`classifier.args = list(num.trees = )` changes it).
   They take about five times as long, and results differ from earlier
