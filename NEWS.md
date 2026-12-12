@@ -99,6 +99,12 @@ the fitters listed here differ from earlier versions for the same seed.
 
 ## Changes to `fastcpt()`
 
+* New classifier `"marginal"`: a linear probability model on the one covariate
+  that separates the arms best, chosen anew on every permutation, so the test
+  is a permutation max-t test over the covariates. Unordered factors enter as
+  one indicator per level, ordered factors as their level number, and a
+  covariate with missing values adds an indicator of being missing. It costs
+  one matrix product per permutation.
 * New classifier `"forest.gini"`: the `"forest"` backend with Gini splits (the
   classical random forest) in place of extremely-randomized trees. It shares
   every forest setting in `classifier.args` except the split rule, so

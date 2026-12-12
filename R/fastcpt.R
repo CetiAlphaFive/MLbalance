@@ -24,6 +24,12 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #'   \item \code{"lm"} — linear probability model: least squares on each
 #'     arm's 0/1 indicator. Factors enter as dummies, and missing values are
 #'     filled with the column's median (numeric) or most frequent level (factor)
+#'   \item \code{"marginal"} — the single covariate that separates the arms
+#'     best: a linear probability model on one column, chosen anew for every
+#'     permutation, which makes the test a permutation max-t test over the
+#'     covariates. Unordered factors enter as one indicator per level, ordered
+#'     factors as their level number, and every covariate with missing values
+#'     adds an indicator of being missing
 #'   \item \code{"rpart"} — CART decision tree (\code{roadrunner::cart})
 #'   \item \code{"lda"} — linear discriminant analysis (\code{roadrunner::lda})
 #'   \item \code{"qda"} — quadratic discriminant analysis (\code{roadrunner::qda})
@@ -43,7 +49,7 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #' @param Z The data. An n by p matrix, where n is the number of observations, and p is the number of covariates.
 #' @param T The treatment variable. Is converted to a factor; unused factor levels are dropped.
 #' @param leaveout The number of observations from each treatment group to include in the test set. If 0, no data is left out and the in-sample test statistic is used. (See note below.) If an integer greater than or equal to 1, the number of observations from each treatment group to leave out. Values between 0 and 1 are converted to \code{ceiling(min(table(T))*leaveout)}. Must be smaller than the smallest treatment group.
-#' @param class.methods A character vector of the different classification methods to use. Can be "forest", "forest.gini", "ferns", "glmnet2", "lm", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well.
+#' @param class.methods A character vector of the different classification methods to use. Can be "forest", "forest.gini", "ferns", "glmnet2", "lm", "marginal", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well.
 #' @param metric Which test statistic to use. Can be "rate" (classification
 #'   accuracy), "mse", "logscore", or "probability". If left \code{NULL} (the
 #'   default) the metric is auto-selected: out-of-bag backends ("forest",
@@ -234,7 +240,8 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
 
     # At leaveout = 0 every fit and prediction uses all of Z: build its data
     # frames once here rather than once per fit and per prediction.
-    frames <- if (leaveout == 0) .fit_frames(Z, T, lm = "lm" %in% class.methods) else NULL
+    frames <- if (leaveout == 0) .fit_frames(Z, T, lm = "lm" %in% class.methods,
+                                             marginal = "marginal" %in% class.methods) else NULL
 
     # Get test statistic for real data
     teststat <- .getteststat(Z, T, leaveout, train.methods, test.methods, metric, ensemble.metric, leaveout.N,
@@ -591,6 +598,17 @@ function (method, classifier.args = list(), ferns.classes = FALSE)
             .lm_probs(.lm_matrix(Z, classifier$prep) %*% classifier$coef)
         }
     }
+    else if (method == "marginal") {
+        rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
+            if (testistrain) return(.lm_probs(classifier$fitted))
+            n <- nrow(Z)
+            base <- matrix(classifier$ybar, n, length(classifier$ybar), byrow = TRUE)
+            if (is.na(classifier$j)) return(base)
+            D <- classifier$design
+            x <- .marginal_matrix(Z, D$prep)[, D$keep, drop = FALSE][, classifier$j]
+            .lm_probs(base + outer((x - D$center[classifier$j]) / D$norm[classifier$j], classifier$slope))
+        }
+    }
     else if (method == "rpart") {
         rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
             # class probabilities, columns in factor-level order
@@ -756,6 +774,25 @@ function (method, classifier.args = list(), leaveout = 0)
             list(fitted = y - qr.resid(lm.qr, y), coef = coef, prep = prep)
         }
     }
+    else if (method == "marginal") {
+        rval = function(Z, T, frames = NULL) {
+            # Least squares of every arm's 0/1 indicator on each column alone:
+            # with centred, unit-length columns the slopes are one cross
+            # product, and the column with the largest explained sum of
+            # squares is the one whose fit scores highest under "probability".
+            D <- if (!is.null(frames$marginal)) frames$marginal else .marginal_design(Z)
+            K <- nlevels(T)
+            Y <- outer(as.integer(T), seq_len(K), "==") + 0
+            ybar <- colMeans(Y)
+            fitted <- matrix(ybar, nrow(Y), K, byrow = TRUE)
+            if (ncol(D$Xs) == 0L)
+                return(list(fitted = fitted, ybar = ybar, j = NA_integer_, design = D))
+            slopes <- crossprod(D$Xs, Y)
+            j <- which.max(rowSums(slopes^2))
+            list(fitted = fitted + outer(D$Xs[, j], slopes[j, ]), ybar = ybar, j = j,
+                 slope = slopes[j, ], design = if (is.null(frames$marginal)) D else NULL)
+        }
+    }
     else if (method == "rpart") {
         cp_val    <- if (!is.null(classifier.args$cp)) classifier.args$cp else 0.01
         minbucket <- if (!is.null(classifier.args$minbucket)) classifier.args$minbucket else 7L
@@ -825,12 +862,67 @@ function (trnZ, trnT, train.methods, frames = NULL)
 #' matrix (`.lm_matrix()`), the factorization `lm()` would repeat on every fit.
 #' @keywords internal
 #' @noRd
-.fit_frames <- function(Z, T, lm = FALSE) {
+.fit_frames <- function(Z, T, lm = FALSE, marginal = FALSE) {
     frames <- list(xy = data.frame(T = T, Z), x = data.frame(Z))
     if (lm)
         frames$lm.qr <- qr(if (.is_plain_matrix(Z)) cbind(1, Z) else .lm_matrix(Z, .lm_prep(Z)),
                            tol = 1e-07)
+    if (marginal) frames$marginal <- .marginal_design(Z)
     frames
+}
+
+#' How the "marginal" classifier turns each covariate into columns: an
+#' unordered factor gives one 0/1 indicator per level, anything else one
+#' numeric column (an ordered factor its level number) with missing values at
+#' the median, and a covariate with missing values adds a 0/1 indicator of
+#' being missing.
+#' @keywords internal
+#' @noRd
+.marginal_prep <- function(Z) {
+    if (!is.data.frame(Z)) Z <- data.frame(Z)
+    lapply(Z, function(x) {
+        if (is.factor(x) && !is.ordered(x))
+            return(list(levels = levels(droplevels(x)), na = anyNA(x)))
+        fill <- stats::median(as.numeric(x), na.rm = TRUE)
+        list(fill = if (is.na(fill)) 0 else fill, na = anyNA(x))
+    })
+}
+
+#' The "marginal" classifier's columns for the rows of Z, laid out by `prep`
+#' @keywords internal
+#' @noRd
+.marginal_matrix <- function(Z, prep) {
+    if (!is.data.frame(Z)) Z <- data.frame(Z)
+    cols <- vector("list", length(prep))
+    for (j in seq_along(prep)) {
+        s <- prep[[j]]; x <- Z[[j]]; miss <- is.na(x)
+        if (!is.null(s$levels)) {
+            x <- as.character(x)
+            out <- vapply(s$levels, function(l) as.numeric(!miss & x == l), numeric(length(x)))
+            dim(out) <- c(length(x), length(s$levels))
+        } else {
+            out <- as.numeric(x)
+            out[miss] <- s$fill
+        }
+        cols[[j]] <- if (s$na) cbind(out, as.numeric(miss)) else out
+    }
+    do.call(cbind, cols)
+}
+
+#' The "marginal" classifier's design for all of Z: its columns centred and
+#' scaled to unit length (`Xs`), constant columns dropped (`keep`), and what
+#' is needed to give held-out rows the same columns.
+#' @keywords internal
+#' @noRd
+.marginal_design <- function(Z) {
+    prep <- .marginal_prep(Z)
+    M <- if (.is_plain_matrix(Z)) Z else .marginal_matrix(Z, prep)
+    center <- colMeans(M)
+    Xc <- sweep(M, 2L, center)
+    norm <- sqrt(colSums(Xc^2))
+    keep <- norm > 1e-8 * pmax(1, abs(center))
+    list(Xs = sweep(Xc[, keep, drop = FALSE], 2L, norm[keep], "/"), prep = prep, keep = keep,
+         center = center[keep], norm = norm[keep])
 }
 
 #' What the linear probability model needs to turn covariates into a design

@@ -283,3 +283,58 @@ test_that("lm takes three arms, a rank-deficient design and held-out rows", {
                                     perm.N = 20, progress = FALSE))
   expect_false(is.na(held3$pval))
 })
+
+# ---- marginal backend: the best single covariate ------------------------------
+
+test_that("marginal scores the best single covariate's linear fit: a max-t test", {
+  set.seed(3)
+  n <- 100
+  Z <- matrix(rnorm(n * 6), n, 6)
+  W <- rep(c(0, 1), each = n / 2)
+  Z[, 4] <- Z[, 4] + 0.45 * W
+  res <- fastcpt(Z, W, class.methods = "marginal", perm.N = 200, progress = FALSE)
+  tt <- apply(Z, 2, function(x) abs(stats::t.test(x ~ W, var.equal = TRUE)$statistic))
+  fit <- fitted(stats::lm(W ~ Z[, which.max(tt)]))
+  expect_equal(unname(res$teststat[1]), mean(ifelse(W == 1, fit, 1 - fit)))
+  # the statistic is a monotone function of the largest |t|: the permutation
+  # p-value is that of the max-t test on the same permutations
+  set.seed(1995)
+  base_seed <- sample.int(.Machine$integer.max, 1)
+  perms <- lapply(seq_len(200), function(i) sample(W))
+  maxt <- function(w) max(apply(Z, 2, function(x) abs(stats::cor(x, w))))
+  null <- vapply(perms, maxt, 1)
+  expect_gt(unname(res$pval), 1 / 201)
+  expect_equal(unname(res$pval), (sum(null >= maxt(W) - 1e-12) + 1) / 201)
+})
+
+test_that("marginal takes factors, missing values, several arms and held-out rows", {
+  Z <- lm_frame()
+  W <- rep(c(0, 1), each = 60)
+  Z$x1[c(2, 40, 100)] <- NA
+  Z$f[c(9, 77)] <- NA
+  Z$one <- factor("only")
+  full <- suppressWarnings(fastcpt(Z, W, class.methods = "marginal", perm.N = 30, progress = FALSE))
+  expect_false(is.na(full$pval))
+  three <- suppressWarnings(fastcpt(Z, rep(c("a", "b", "c"), 40), class.methods = "marginal",
+                                    perm.N = 30, progress = FALSE))
+  expect_true(three$pval > 0 && three$pval <= 1)
+  held <- suppressWarnings(fastcpt(Z, W, class.methods = "marginal", leaveout = 10, leaveout.N = 3,
+                                   perm.N = 20, progress = FALSE))
+  expect_false(is.na(held$pval))
+  ens <- suppressWarnings(fastcpt(Z, W, class.methods = c("marginal", "lm"), perm.N = 20, progress = FALSE))
+  expect_named(ens$pvals, c("marginal", "lm", "ensemble"))
+})
+
+test_that("marginal sees a covariate that is missing more often in one arm", {
+  set.seed(8)
+  n <- 200
+  W <- rep(c(0, 1), each = n / 2)
+  Z <- data.frame(a = rnorm(n), b = rnorm(n), g = factor(sample(letters[1:3], n, replace = TRUE)))
+  Z$a[stats::runif(n) < ifelse(W == 1, 0.45, 0.05)] <- NA
+  res <- suppressWarnings(fastcpt(Z, W, class.methods = "marginal", perm.N = 200, progress = FALSE))
+  expect_lt(res$pval, 0.05)
+  # a factor level that is over-represented in one arm
+  Z2 <- data.frame(a = rnorm(n), g = factor(ifelse(stats::runif(n) < ifelse(W == 1, 0.6, 0.2), "x",
+                                                   sample(c("y", "z"), n, replace = TRUE))))
+  expect_lt(fastcpt(Z2, W, class.methods = "marginal", perm.N = 200, progress = FALSE)$pval, 0.05)
+})

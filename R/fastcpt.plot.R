@@ -91,6 +91,7 @@ summary.fastcpt <- function(object, ...) {
     "forest.gini" = "Random Forest (Gini splits)",
     "glmnet2" = "Elastic Net (2-way)",
     "lm" = "Linear Probability Model",
+    "marginal" = "Best Single Covariate (max-t)",
     "rpart" = "Decision Tree (CART)",
     "lda" = "Linear Discriminant Analysis",
     "qda" = "Quadratic Discriminant Analysis",

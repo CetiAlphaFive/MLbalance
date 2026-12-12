@@ -42,7 +42,7 @@ fastcpt(
 
 \item{leaveout}{The number of observations from each treatment group to include in the test set. If 0, no data is left out and the in-sample test statistic is used. (See note below.) If an integer greater than or equal to 1, the number of observations from each treatment group to leave out. Values between 0 and 1 are converted to \code{ceiling(min(table(T))*leaveout)}. Must be smaller than the smallest treatment group.}
 
-\item{class.methods}{A character vector of the different classification methods to use. Can be "forest", "forest.gini", "ferns", "glmnet2", "lm", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well.}
+\item{class.methods}{A character vector of the different classification methods to use. Can be "forest", "forest.gini", "ferns", "glmnet2", "lm", "marginal", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well.}
 
 \item{metric}{Which test statistic to use. Can be "rate" (classification
 accuracy), "mse", "logscore", or "probability". If left \code{NULL} (the
@@ -155,6 +155,12 @@ classical random forest
 \item \code{"lm"} — linear probability model: least squares on each
 arm's 0/1 indicator. Factors enter as dummies, and missing values are
 filled with the column's median (numeric) or most frequent level (factor)
+\item \code{"marginal"} — the single covariate that separates the arms
+best: a linear probability model on one column, chosen anew for every
+permutation, which makes the test a permutation max-t test over the
+covariates. Unordered factors enter as one indicator per level, ordered
+factors as their level number, and every covariate with missing values
+adds an indicator of being missing
 \item \code{"rpart"} — CART decision tree (\code{roadrunner::cart})
 \item \code{"lda"} — linear discriminant analysis (\code{roadrunner::lda})
 \item \code{"qda"} — quadratic discriminant analysis (\code{roadrunner::qda})
