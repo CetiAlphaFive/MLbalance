@@ -271,7 +271,7 @@ balance <- function(Y = NULL, W, X, alpha = 0.05, perm.N = 1000, class.method = 
 
   # For multi-arm: single joint K-class balance test on full data
   if (multiarm) {
-    if (class.method %in% c("glmnet2", "lm")) {
+    if (class.method == "glmnet2") {
       stop(paste0(class.method, " only supports binary treatment. Use 'ferns' or 'forest' for multi-arm."), call. = FALSE)
     }
     fastcpt_base_args <- list(

@@ -149,7 +149,9 @@ fast, native interactions)
 \item \code{"forest"} — random forest (\code{roadrunner::frf})
 \item \code{"glmnet2"} — elastic-net logit with 2-way interactions
 (\code{roadrunner::enet}, penalty chosen by cross-validation; binary only)
-\item \code{"lm"} — linear probability model
+\item \code{"lm"} — linear probability model: least squares on each
+arm's 0/1 indicator. Factors enter as dummies, and missing values are
+filled with the column's median (numeric) or most frequent level (factor)
 \item \code{"rpart"} — CART decision tree (\code{roadrunner::cart})
 \item \code{"lda"} — linear discriminant analysis (\code{roadrunner::lda})
 \item \code{"qda"} — quadratic discriminant analysis (\code{roadrunner::qda})

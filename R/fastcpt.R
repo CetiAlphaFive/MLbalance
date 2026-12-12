@@ -18,7 +18,9 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #'   \item \code{"forest"} — random forest (\code{roadrunner::frf})
 #'   \item \code{"glmnet2"} — elastic-net logit with 2-way interactions
 #'     (\code{roadrunner::enet}, penalty chosen by cross-validation; binary only)
-#'   \item \code{"lm"} — linear probability model
+#'   \item \code{"lm"} — linear probability model: least squares on each
+#'     arm's 0/1 indicator. Factors enter as dummies, and missing values are
+#'     filled with the column's median (numeric) or most frequent level (factor)
 #'   \item \code{"rpart"} — CART decision tree (\code{roadrunner::cart})
 #'   \item \code{"lda"} — linear discriminant analysis (\code{roadrunner::lda})
 #'   \item \code{"qda"} — quadratic discriminant analysis (\code{roadrunner::qda})
@@ -576,31 +578,10 @@ function (method, classifier.args = list(), ferns.classes = FALSE)
     }
     else if (method == "lm") {
         rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
-            # Fitted values from the design matrix factored once per call.
-            if (!is.null(classifier$fitted)) {
-                p1 <- pmin(pmax(classifier$fitted, 0), 1)
-                return(cbind(1 - p1, p1))
-            }
-            fit <- classifier$fit
-            # At leaveout = 0 the test rows are the training rows: when lm kept
-            # every row and the fit is of full rank, its fitted values are the
-            # predictions, without rebuilding the model frame and matrix.
-            if (testistrain && is.null(fit$na.action) &&
-                fit$rank == length(fit$coefficients)) {
-                p1 <- pmin(pmax(as.numeric(fit$fitted.values), 0), 1)
-                return(cbind(1 - p1, p1))
-            }
-            X <- .covariate_frame(Z, frames, as.data.frame)
-            # Align columns with training data
-            miss <- setdiff(classifier$cols, colnames(X))
-            if (length(miss)) {
-                for (m in miss) X[[m]] <- 0
-            }
-            X <- X[, classifier$cols, drop = FALSE]
-            p1 <- stats::predict(classifier$fit, newdata = X)
-            # Clamp to [0,1] — LPM can exceed bounds
-            p1 <- pmin(pmax(as.numeric(p1), 0), 1)
-            cbind(1 - p1, p1)
+            # At leaveout = 0 the test rows are the training rows: the fitted
+            # values are the predictions.
+            if (testistrain) return(.lm_probs(classifier$fitted))
+            .lm_probs(.lm_matrix(Z, classifier$prep) %*% classifier$coef)
         }
     }
     else if (method == "rpart") {
@@ -750,22 +731,20 @@ function (method, classifier.args = list(), leaveout = 0)
     }
     else if (method == "lm") {
         rval = function(Z, T, frames = NULL) {
-            if (length(levels(T)) != 2)
-                stop("lm supports binary T only.")
-            # At leaveout = 0 only the response changes between fits: take the
-            # fitted values from the QR of cbind(1, Z) that .fit_frames()
-            # factored once, the same LINPACK least squares lm() runs.
-            if (!is.null(frames$lm.qr)) {
-                y <- as.integer(T) - 1
-                return(list(fitted = as.numeric(y - qr.resid(frames$lm.qr, y))))
-            }
-            X <- .covariate_frame(Z, frames, as.data.frame)
-            cols <- colnames(X)
-            # Keep the response inside the data under a reserved name, so a
-            # covariate that happens to be called `y` cannot stand in for it.
-            X[[".fastcpt.y"]] <- as.integer(T) - 1L
-            fit <- stats::lm(.fastcpt.y ~ ., data = X)
-            list(fit = fit, cols = cols)
+            # One least-squares fit per arm's 0/1 indicator on the design
+            # matrix. At leaveout = 0 only the response changes between fits,
+            # so the fitted values come from the QR that .fit_frames()
+            # factored once for the call.
+            K <- nlevels(T)
+            y <- if (K == 2L) as.numeric(as.integer(T) == 2L)
+                 else outer(as.integer(T), seq_len(K), "==") + 0
+            if (!is.null(frames$lm.qr))
+                return(list(fitted = y - qr.resid(frames$lm.qr, y)))
+            prep <- .lm_prep(Z)
+            lm.qr <- qr(.lm_matrix(Z, prep), tol = 1e-07)
+            coef <- qr.coef(lm.qr, y)
+            coef[is.na(coef)] <- 0          # aliased columns, as lm() drops them
+            list(fitted = y - qr.resid(lm.qr, y), coef = coef, prep = prep)
         }
     }
     else if (method == "rpart") {
@@ -833,18 +812,77 @@ function (trnZ, trnT, train.methods, frames = NULL)
 #' At leaveout = 0 every classifier is fitted and evaluated on all rows of Z,
 #' once per permutation. `xy` is `data.frame(T = T, Z)` (its treatment column
 #' is replaced on each fit) and `x` is `data.frame(Z)`, built once per call.
-#' With `lm = TRUE` and a double matrix Z without NA, `lm.qr` is the QR of the
-#' design matrix `cbind(1, Z)` that `lm()` would factor on every fit, kept only
-#' when it is of full rank (otherwise the lm backend calls `lm()` itself).
+#' With `lm = TRUE`, `lm.qr` is the QR of the linear probability model's design
+#' matrix (`.lm_matrix()`), the factorization `lm()` would repeat on every fit.
 #' @keywords internal
 #' @noRd
 .fit_frames <- function(Z, T, lm = FALSE) {
     frames <- list(xy = data.frame(T = T, Z), x = data.frame(Z))
-    if (lm && .is_plain_matrix(Z)) {
-        lm.qr <- qr(cbind(1, Z), tol = 1e-07)
-        if (lm.qr$rank == ncol(lm.qr$qr)) frames$lm.qr <- lm.qr
-    }
+    if (lm)
+        frames$lm.qr <- qr(if (.is_plain_matrix(Z)) cbind(1, Z) else .lm_matrix(Z, .lm_prep(Z)),
+                           tol = 1e-07)
     frames
+}
+
+#' What the linear probability model needs to turn covariates into a design
+#' matrix: per column, the value that replaces a missing one (the median of a
+#' numeric column, the most frequent level of a factor: the rule roadrunner's
+#' fitters apply) and a factor's levels. A column with nothing to estimate (a
+#' factor with one level, a numeric column that is all missing) is dropped.
+#' @keywords internal
+#' @noRd
+.lm_prep <- function(Z) {
+    if (!is.data.frame(Z)) Z <- data.frame(Z)
+    p <- ncol(Z)
+    fill <- vector("list", p); xlev <- vector("list", p); keep <- rep(TRUE, p)
+    for (j in seq_len(p)) {
+        x <- Z[[j]]
+        if (is.factor(x)) {
+            tab <- table(droplevels(x))
+            if (length(tab) < 2L) { keep[j] <- FALSE; next }
+            xlev[[j]] <- names(tab)
+            fill[[j]] <- names(tab)[which.max(tab)]
+        } else {
+            fill[[j]] <- stats::median(x, na.rm = TRUE)
+            if (is.na(fill[[j]])) keep[j] <- FALSE
+        }
+    }
+    list(fill = fill, xlev = xlev, keep = keep)
+}
+
+#' The linear probability model's design matrix for the rows of Z: intercept,
+#' numeric columns, and dummies for every factor (ordered ones are coded as
+#' unordered: the fitted values do not depend on the coding). Missing values
+#' and factor levels that `prep` has not seen take `prep`'s fill values.
+#' @keywords internal
+#' @noRd
+.lm_matrix <- function(Z, prep) {
+    if (!is.data.frame(Z)) Z <- data.frame(Z)
+    for (j in which(prep$keep)) {
+        x <- Z[[j]]
+        if (!is.null(prep$xlev[[j]]))
+            x <- factor(as.character(x), levels = prep$xlev[[j]])
+        miss <- is.na(x)
+        if (any(miss)) x[miss] <- prep$fill[[j]]
+        Z[[j]] <- x
+    }
+    if (!any(prep$keep)) return(matrix(1, nrow(Z), 1L))
+    stats::model.matrix(~ ., data = Z[prep$keep])
+}
+
+#' Class probabilities from the linear probability model's fitted values: a
+#' vector (two arms: the second arm's) or one column per arm. Values are
+#' clamped to [0, 1], since a linear fit can leave that range, and rows are
+#' rescaled to sum to one.
+#' @keywords internal
+#' @noRd
+.lm_probs <- function(fitted) {
+    if (is.null(dim(fitted)) || ncol(fitted) == 1L) {
+        p1 <- pmin(pmax(as.numeric(fitted), 0), 1)
+        return(cbind(1 - p1, p1))
+    }
+    prob <- pmin(pmax(fitted, 0), 1)
+    prob / rowSums(prob)
 }
 
 #' `data.frame(T = T, Z)`, from the prebuilt frame when there is one

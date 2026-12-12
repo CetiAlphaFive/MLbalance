@@ -733,7 +733,7 @@ test_that("balance errors on multi-arm with glmnet2", {
   })
 })
 
-test_that("balance errors on multi-arm with lm", {
+test_that("balance runs a multi-arm test with lm", {
   set.seed(1995)
   n <- 150
   p <- 5
@@ -741,11 +741,9 @@ test_that("balance errors on multi-arm with lm", {
   W <- sample(c("A", "B", "C"), n, replace = TRUE)
 
   withr::with_options(list(MLbalance.verbose = FALSE), {
-    expect_error(
-      balance(Y = NULL, W = W, X = X, perm.N = 50, class.method = "lm"),
-      "binary treatment"
-    )
+    res <- suppressWarnings(balance(Y = NULL, W = W, X = X, perm.N = 50, class.method = "lm"))
   })
+  expect_s3_class(res, "balance")
 })
 
 # ============================================================================

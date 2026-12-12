@@ -225,3 +225,61 @@ test_that("too few ferns for an out-of-bag prediction gives an NA p-value under 
     expect_true(is.na(res$pval))
   }
 })
+
+# ---- lm backend: design matrix, missing values, several arms ----------------
+
+lm_frame <- function(n = 120, seed = 11) {
+  set.seed(seed)
+  data.frame(x1 = rnorm(n), x2 = rexp(n),
+             f = factor(sample(c("a", "b", "c"), n, replace = TRUE)),
+             o = factor(sample(1:4, n, replace = TRUE), ordered = TRUE))
+}
+
+test_that("lm on a data frame gives lm()'s fitted values as its statistic", {
+  Z <- lm_frame()
+  W <- rep(c(0, 1), each = 60)
+  res <- fastcpt(Z, W, class.methods = "lm", perm.N = 20, progress = FALSE)
+  fit <- pmin(pmax(fitted(stats::lm(W ~ ., data = cbind(W = W, Z))), 0), 1)
+  expect_equal(unname(res$teststat[1]), mean(ifelse(W == 1, fit, 1 - fit)))
+})
+
+test_that("lm fills missing values with the median or the most frequent level", {
+  Z <- lm_frame()
+  W <- rep(c(0, 1), each = 60)
+  holes <- Z
+  holes$x1[c(3, 50, 90)] <- NA
+  holes$f[c(7, 70)] <- NA
+  filled <- holes
+  filled$x1[is.na(filled$x1)] <- stats::median(holes$x1, na.rm = TRUE)
+  filled$f[is.na(filled$f)] <- names(which.max(table(holes$f)))
+  a <- suppressWarnings(fastcpt(holes, W, class.methods = "lm", perm.N = 30, progress = FALSE))
+  b <- fastcpt(filled, W, class.methods = "lm", perm.N = 30, progress = FALSE)
+  expect_false(is.na(a$pval))
+  expect_equal(a$teststat, b$teststat)
+  expect_equal(a$nulldist, b$nulldist)
+  # the same rule on a numeric matrix
+  M <- cbind(holes$x1, Z$x2)
+  Mf <- cbind(filled$x1, Z$x2)
+  expect_equal(suppressWarnings(fastcpt(M, W, class.methods = "lm", perm.N = 30, progress = FALSE))$nulldist,
+               fastcpt(Mf, W, class.methods = "lm", perm.N = 30, progress = FALSE)$nulldist)
+})
+
+test_that("lm takes three arms, a rank-deficient design and held-out rows", {
+  Z <- lm_frame()
+  W3 <- rep(c("a", "b", "c"), each = 40)
+  res <- fastcpt(Z, W3, class.methods = "lm", perm.N = 30, progress = FALSE)
+  expect_true(res$pval > 0 && res$pval <= 1)
+  expect_true(res$teststat[1] > 0 && res$teststat[1] < 1)
+  W <- rep(c(0, 1), each = 60)
+  Z$copy <- Z$x1                       # aliased column
+  Z$one <- factor("only")              # nothing to estimate
+  Z$f[c(5, 80)] <- NA
+  full <- suppressWarnings(fastcpt(Z, W, class.methods = "lm", perm.N = 30, progress = FALSE))
+  expect_false(is.na(full$pval))
+  held <- suppressWarnings(fastcpt(Z, W, class.methods = "lm", leaveout = 10, leaveout.N = 3,
+                                   perm.N = 20, progress = FALSE))
+  expect_false(is.na(held$pval))
+  held3 <- suppressWarnings(fastcpt(Z, W3, class.methods = "lm", leaveout = 8, leaveout.N = 3,
+                                    perm.N = 20, progress = FALSE))
+  expect_false(is.na(held3$pval))
+})

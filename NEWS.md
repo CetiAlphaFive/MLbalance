@@ -99,6 +99,14 @@ the fitters listed here differ from earlier versions for the same seed.
 
 ## Changes to `fastcpt()`
 
+* `class.methods = "lm"` now builds its design matrix once per call, for any
+  covariates: factors enter as dummies, missing values are filled with the
+  column's median (numeric) or most frequent level (factor), and aliased
+  columns are dropped as `lm()` drops them. Until now a data frame was refitted
+  with `lm()` on every permutation and missing values gave an `NA` p-value.
+  The fitted values are `lm()`'s. It also takes more than two arms (least
+  squares on each arm's indicator), so `balance(class.method = "lm")` runs on
+  a multi-arm treatment.
 * With `class.methods = "ferns"`, every `metric` except `"rate"` now scores
   class probabilities that `roadrunner::predict.ferns(type = "prob")`
   calibrates on the out-of-bag fern scores (`classifier.args = list(calibration
