@@ -99,6 +99,10 @@ the fitters listed here differ from earlier versions for the same seed.
 
 ## Changes to `fastcpt()`
 
+* New classifier `"forest.gini"`: the `"forest"` backend with Gini splits (the
+  classical random forest) in place of extremely-randomized trees. It shares
+  every forest setting in `classifier.args` except the split rule, so
+  `class.methods = c("forest", "forest.gini")` puts both forests in one test.
 * `class.methods = "lm"` now builds its design matrix once per call, for any
   covariates: factors enter as dummies, missing values are filled with the
   column's median (numeric) or most frequent level (factor), and aliased

@@ -95,3 +95,35 @@ test_that("forest backend gives the same result in parallel", {
   expect_equal(par$teststat, serial$teststat)
   expect_equal(par$nulldist, serial$nulldist)
 })
+
+# ---- forest.gini: the same forest with Gini splits ---------------------------
+
+test_that("forest.gini is the forest backend with splitrule = 'gini'", {
+  d <- forest_data()
+  run <- function(...) fastcpt(d$Z, d$W, metric = "probability", perm.N = 30, progress = FALSE, ...)
+  gini <- run(class.methods = "forest.gini")
+  expect_named(gini$pvals, "forest.gini")
+  same <- run(class.methods = "forest", classifier.args = list(splitrule = "gini"))
+  expect_equal(unname(gini$teststat), unname(same$teststat))
+  expect_equal(unname(gini$nulldist), unname(same$nulldist))
+  expect_false(isTRUE(all.equal(unname(gini$teststat), unname(run(class.methods = "forest")$teststat))))
+  # other forest settings reach it; a split rule in classifier.args does not
+  fewer <- run(class.methods = "forest.gini", classifier.args = list(num.trees = 20))
+  expect_false(isTRUE(all.equal(unname(fewer$teststat), unname(gini$teststat))))
+  forced <- run(class.methods = "forest.gini", classifier.args = list(splitrule = "extratrees"))
+  expect_equal(unname(forced$teststat), unname(gini$teststat))
+})
+
+test_that("forest.gini defaults to the OOB rate alone and joins an ensemble", {
+  d <- forest_data()
+  alone <- fastcpt(d$Z, d$W, class.methods = "forest.gini", perm.N = 30, progress = FALSE)
+  expect_equal(alone$teststat * 2 * d$n, round(alone$teststat * 2 * d$n))
+  ens <- fastcpt(d$Z, d$W, class.methods = c("forest", "forest.gini", "lm"), perm.N = 30,
+                 progress = FALSE)
+  expect_named(ens$pvals, c("forest", "forest.gini", "lm", "ensemble"))
+  expect_true(ens$pval > 0 && ens$pval <= 1)
+  three <- fastcpt(d$Z, rep(c("a", "b", "c", "d"), d$n / 4), class.methods = c("forest", "forest.gini", "lm"),
+                   perm.N = 20, progress = FALSE)
+  expect_false(is.na(three$pval))
+  expect_output(print(summary(ens)), "Gini")
+})

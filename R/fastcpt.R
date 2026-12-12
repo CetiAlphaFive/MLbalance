@@ -15,7 +15,10 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #' \itemize{
 #'   \item \code{"ferns"} — random ferns (\code{roadrunner::ferns}; default,
 #'     fast, native interactions)
-#'   \item \code{"forest"} — random forest (\code{roadrunner::frf})
+#'   \item \code{"forest"} — forest of extremely-randomized trees
+#'     (\code{roadrunner::frf})
+#'   \item \code{"forest.gini"} — the same forest with Gini splits, the
+#'     classical random forest
 #'   \item \code{"glmnet2"} — elastic-net logit with 2-way interactions
 #'     (\code{roadrunner::enet}, penalty chosen by cross-validation; binary only)
 #'   \item \code{"lm"} — linear probability model: least squares on each
@@ -31,16 +34,20 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #' \code{splitrule = "extratrees"}) and handles missing values and factor
 #' covariates itself. Its class probabilities are leaf class proportions
 #' averaged over an observation's out-of-bag trees at \code{leaveout = 0}, and
-#' over all trees for held-out rows.
+#' over all trees for held-out rows. \code{"forest.gini"} is the same forest
+#' with \code{splitrule = "gini"}: its trees search every candidate covariate
+#' for the best cut point, where an extremely-randomized tree draws the cut at
+#' random. The two find different kinds of imbalance, so both can be named in
+#' one call.
 #'
 #' @param Z The data. An n by p matrix, where n is the number of observations, and p is the number of covariates.
 #' @param T The treatment variable. Is converted to a factor; unused factor levels are dropped.
 #' @param leaveout The number of observations from each treatment group to include in the test set. If 0, no data is left out and the in-sample test statistic is used. (See note below.) If an integer greater than or equal to 1, the number of observations from each treatment group to leave out. Values between 0 and 1 are converted to \code{ceiling(min(table(T))*leaveout)}. Must be smaller than the smallest treatment group.
-#' @param class.methods A character vector of the different classification methods to use. Can be "forest", "ferns", "glmnet2", "lm", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well.
+#' @param class.methods A character vector of the different classification methods to use. Can be "forest", "forest.gini", "ferns", "glmnet2", "lm", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well.
 #' @param metric Which test statistic to use. Can be "rate" (classification
 #'   accuracy), "mse", "logscore", or "probability". If left \code{NULL} (the
-#'   default) the metric is auto-selected: out-of-bag backends ("forest" and
-#'   "ferns") at \code{leaveout = 0} use "rate" (the out-of-bag classification
+#'   default) the metric is auto-selected: out-of-bag backends ("forest",
+#'   "forest.gini" and "ferns") at \code{leaveout = 0} use "rate" (the out-of-bag classification
 #'   accuracy rate), and every other case uses the softer, recommended
 #'   "probability". Pass an explicit value to override. With "ferns", "rate"
 #'   scores the predicted classes and every other metric scores class
@@ -76,7 +83,7 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #'   \code{cp} (complexity parameter of the decision tree, default 0.01),
 #'   \code{minbucket} (its minimum leaf size, default 7). LDA and QDA take no tunable
 #'   hyperparameters in this wrapper.
-#'   For \code{class.methods = "forest"}, any argument accepted by
+#'   For \code{class.methods = "forest"} and \code{"forest.gini"}, any argument accepted by
 #'   \code{roadrunner::frf} may additionally be supplied (e.g. \code{splitrule},
 #'   \code{num.random.splits}, \code{min.node.size}, \code{sample.fraction},
 #'   \code{replace}, \code{probability}); keys it does not recognize are ignored
@@ -201,7 +208,7 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     # classification accuracy "rate" (matching cpt's OOB-rate behaviour);
     # everything else defaults to the softer, recommended "probability".
     if (is.null(metric)) {
-        oob.default <- (leaveout == 0) && all(class.methods %in% c("forest", "ferns"))
+        oob.default <- (leaveout == 0) && all(class.methods %in% c("forest", "forest.gini", "ferns"))
         metric <- if (oob.default) "rate" else "probability"
     }
     metric_name <- if (is.character(metric)) metric else "custom"
@@ -515,7 +522,7 @@ function (metric)
 .gettestmethod <-
 function (method, classifier.args = list(), ferns.classes = FALSE)
 {
-    if (method == "forest") {
+    if (method %in% c("forest", "forest.gini")) {
         # Out-of-bag class probabilities on the training rows, probabilities
         # from all trees for held-out rows.
         rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
@@ -672,7 +679,7 @@ function (Z, T, leaveout, train.methods, test.methods, metric,
 .gettrainmethod <-
 function (method, classifier.args = list(), leaveout = 0)
 {
-    if (method == "forest") {
+    if (method %in% c("forest", "forest.gini")) {
         # `alpha` is not forwarded: classifier.args uses it for the elastic net's
         # mixing parameter, and the forest's `alpha` means something else.
         forest_keys <- setdiff(names(formals(roadrunner::frf)),
@@ -684,6 +691,8 @@ function (method, classifier.args = list(), leaveout = 0)
         # candidate variable. Its extratrees takes missing values.
         forest_args <- utils::modifyList(list(num.trees = 100L, probability = TRUE,
                                               splitrule = "extratrees"), user_args)
+        # "forest.gini" shares every setting with "forest" but the split rule.
+        if (method == "forest.gini") forest_args$splitrule <- "gini"
         rval = function(Z, T, frames = NULL) {
             n_threads <- .fastcpt_threads()
             fit <- do.call(roadrunner::frf, c(

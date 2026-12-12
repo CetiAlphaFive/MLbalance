@@ -88,6 +88,7 @@ summary.fastcpt <- function(object, ...) {
   classifier_names <- c(
     "ferns" = "Random Ferns",
     "forest" = "Random Forest",
+    "forest.gini" = "Random Forest (Gini splits)",
     "glmnet2" = "Elastic Net (2-way)",
     "lm" = "Linear Probability Model",
     "rpart" = "Decision Tree (CART)",

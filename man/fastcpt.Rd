@@ -42,12 +42,12 @@ fastcpt(
 
 \item{leaveout}{The number of observations from each treatment group to include in the test set. If 0, no data is left out and the in-sample test statistic is used. (See note below.) If an integer greater than or equal to 1, the number of observations from each treatment group to leave out. Values between 0 and 1 are converted to \code{ceiling(min(table(T))*leaveout)}. Must be smaller than the smallest treatment group.}
 
-\item{class.methods}{A character vector of the different classification methods to use. Can be "forest", "ferns", "glmnet2", "lm", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well.}
+\item{class.methods}{A character vector of the different classification methods to use. Can be "forest", "forest.gini", "ferns", "glmnet2", "lm", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well.}
 
 \item{metric}{Which test statistic to use. Can be "rate" (classification
 accuracy), "mse", "logscore", or "probability". If left \code{NULL} (the
-default) the metric is auto-selected: out-of-bag backends ("forest" and
-"ferns") at \code{leaveout = 0} use "rate" (the out-of-bag classification
+default) the metric is auto-selected: out-of-bag backends ("forest",
+"forest.gini" and "ferns") at \code{leaveout = 0} use "rate" (the out-of-bag classification
 accuracy rate), and every other case uses the softer, recommended
 "probability". Pass an explicit value to override. With "ferns", "rate"
 scores the predicted classes and every other metric scores class
@@ -99,7 +99,7 @@ elastic net, default 5), \code{alpha} (elastic net mixing, default 0.5),
 \code{cp} (complexity parameter of the decision tree, default 0.01),
 \code{minbucket} (its minimum leaf size, default 7). LDA and QDA take no tunable
 hyperparameters in this wrapper.
-For \code{class.methods = "forest"}, any argument accepted by
+For \code{class.methods = "forest"} and \code{"forest.gini"}, any argument accepted by
 \code{roadrunner::frf} may additionally be supplied (e.g. \code{splitrule},
 \code{num.random.splits}, \code{min.node.size}, \code{sample.fraction},
 \code{replace}, \code{probability}); keys it does not recognize are ignored
@@ -146,7 +146,10 @@ Supported classifiers (\code{class.methods}):
 \itemize{
 \item \code{"ferns"} — random ferns (\code{roadrunner::ferns}; default,
 fast, native interactions)
-\item \code{"forest"} — random forest (\code{roadrunner::frf})
+\item \code{"forest"} — forest of extremely-randomized trees
+(\code{roadrunner::frf})
+\item \code{"forest.gini"} — the same forest with Gini splits, the
+classical random forest
 \item \code{"glmnet2"} — elastic-net logit with 2-way interactions
 (\code{roadrunner::enet}, penalty chosen by cross-validation; binary only)
 \item \code{"lm"} — linear probability model: least squares on each
@@ -162,7 +165,11 @@ extremely-randomized trees (\code{probability = TRUE},
 \code{splitrule = "extratrees"}) and handles missing values and factor
 covariates itself. Its class probabilities are leaf class proportions
 averaged over an observation's out-of-bag trees at \code{leaveout = 0}, and
-over all trees for held-out rows.
+over all trees for held-out rows. \code{"forest.gini"} is the same forest
+with \code{splitrule = "gini"}: its trees search every candidate covariate
+for the best cut point, where an extremely-randomized tree draws the cut at
+random. The two find different kinds of imbalance, so both can be named in
+one call.
 }
 \examples{
 \donttest{
