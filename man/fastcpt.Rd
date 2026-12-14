@@ -154,7 +154,8 @@ fast, native interactions)
 \item \code{"forest.gini"} — the same forest with Gini splits, the
 classical random forest
 \item \code{"glmnet2"} — elastic-net logit with 2-way interactions
-(\code{roadrunner::enet}, penalty chosen by cross-validation; binary only)
+(\code{roadrunner::enet}, penalty chosen by cross-validation; binary
+only). Missing values are filled as for \code{"lm"}
 \item \code{"lm"} — linear probability model: least squares on each
 arm's 0/1 indicator. Factors enter as dummies, and missing values are
 filled with the column's median (numeric) or most frequent level (factor)

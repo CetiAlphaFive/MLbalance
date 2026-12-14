@@ -20,7 +20,8 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #'   \item \code{"forest.gini"} — the same forest with Gini splits, the
 #'     classical random forest
 #'   \item \code{"glmnet2"} — elastic-net logit with 2-way interactions
-#'     (\code{roadrunner::enet}, penalty chosen by cross-validation; binary only)
+#'     (\code{roadrunner::enet}, penalty chosen by cross-validation; binary
+#'     only). Missing values are filled as for \code{"lm"}
 #'   \item \code{"lm"} — linear probability model: least squares on each
 #'     arm's 0/1 indicator. Factors enter as dummies, and missing values are
 #'     filled with the column's median (numeric) or most frequent level (factor)
@@ -606,7 +607,8 @@ function (method, classifier.args = list(), ferns.classes = FALSE, raw.fit = FAL
     }
     else if (method == "glmnet2") {
         rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
-            X <- stats::model.matrix(~.^2, data = .covariate_frame(Z, frames, as.data.frame))[, -1, drop = FALSE]
+            X <- stats::model.matrix(~.^2, data = .fill_missing(.covariate_frame(Z, frames, as.data.frame),
+                                                                classifier$fill))[, -1, drop = FALSE]
 
             # ensure test matrix matches training columns
             miss <- setdiff(classifier$cols, colnames(X))
@@ -791,14 +793,18 @@ function (method, classifier.args = list(), leaveout = 0)
         rval = function(Z, T, frames = NULL) {
             if (length(levels(T)) != 2)
                 stop("glmnet2 supports binary T only.")
-            X <- stats::model.matrix(~.^2, data = .covariate_frame(Z, frames, as.data.frame))[, -1, drop = FALSE]
+            # model.matrix() drops a row with a missing value, so missing values
+            # are filled first, as "lm" fills them.
+            X <- .covariate_frame(Z, frames, as.data.frame)
+            fill <- lapply(X, .fill_value)
+            X <- stats::model.matrix(~.^2, data = .fill_missing(X, fill))[, -1, drop = FALSE]
             y <- as.integer(T) - 1L
             # Folds are drawn from R's random number stream, so R.seed
             # reproduces them. One thread: the fits are small, and fastcpt()
             # may already be running permutations in parallel.
             fit <- roadrunner::enet(x = X, y = y, alpha = en_alpha, nfolds = n_folds,
                                     nthreads = 1L)
-            list(fit = fit, cols = colnames(X))
+            list(fit = fit, cols = colnames(X), fill = fill)
         }
     }
     else if (method == "lm") {
@@ -1055,6 +1061,35 @@ function (trnZ, trnT, train.methods, frames = NULL)
     }
     if (!any(prep$keep)) return(matrix(1, nrow(Z), 1L))
     stats::model.matrix(~ ., data = Z[prep$keep])
+}
+
+#' The value that replaces a missing one in a column: the median of a numeric
+#' column, otherwise the most frequent value (0 when a numeric column is all
+#' missing)
+#' @keywords internal
+#' @noRd
+.fill_value <- function(x) {
+    if (is.numeric(x)) {
+        m <- stats::median(x, na.rm = TRUE)
+        return(if (is.na(m)) 0 else m)
+    }
+    tab <- table(x)
+    v <- names(tab)[which.max(tab)]
+    if (is.logical(x)) as.logical(v) else v
+}
+
+#' The data frame X with each missing value replaced by its column's entry in
+#' `fill` (one per column, from `.fill_value()`). A frame without missing
+#' values comes back as it is.
+#' @keywords internal
+#' @noRd
+.fill_missing <- function(X, fill) {
+    if (!anyNA(X)) return(X)
+    for (j in seq_along(X)) {
+        miss <- is.na(X[[j]])
+        if (any(miss) && length(fill[[j]])) X[[j]][miss] <- fill[[j]]
+    }
+    X
 }
 
 #' Class probabilities from the linear probability model's fitted values: a

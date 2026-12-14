@@ -172,6 +172,10 @@ the fitters listed here differ from earlier versions for the same seed.
 
 ## Smaller fixes
 
+* `fastcpt(class.methods = "glmnet2")` no longer stops on covariates with
+  missing values (`enet: length(y) must equal nrow(x)`): they are filled with
+  the column's median or most frequent level, as `"lm"` fills them. Results
+  without missing values are unchanged.
 * A covariate named `T` no longer breaks `fastcpt()`.
 * A factor or character covariate together with missing values in `X` no
   longer stops `balance()`: rows with missing values are kept.

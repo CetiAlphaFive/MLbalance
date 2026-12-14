@@ -166,6 +166,24 @@ test_that("fastcpt works with forest classifier", {
   expect_true(res$pval >= 0 && res$pval <= 1)
 })
 
+test_that("glmnet2 takes missing values in numeric and factor columns", {
+  set.seed(1995)
+  n <- 120
+  Z <- data.frame(a = rnorm(n), b = rnorm(n), g = factor(sample(c("x", "y", "z"), n, TRUE)))
+  Z$a[c(3, 40, 77)] <- NA
+  Z$g[c(5, 40)] <- NA
+  W <- rep(c(0, 1), each = n / 2)
+
+  res <- suppressWarnings(fastcpt(Z, W, class.methods = "glmnet2", perm.N = 50, progress = FALSE))
+  expect_true(res$pval >= 0 && res$pval <= 1)
+  expect_false(anyNA(res$nulldist))
+
+  # leave-out: the rows left out are filled with the training rows' values
+  res <- suppressWarnings(fastcpt(Z, W, class.methods = "glmnet2", perm.N = 50, leaveout = 5,
+                                  leaveout.N = 3, progress = FALSE))
+  expect_true(res$pval >= 0 && res$pval <= 1)
+})
+
 test_that("fastcpt works with glmnet2 classifier", {
   set.seed(1995)
   n <- 200
