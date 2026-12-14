@@ -18,7 +18,6 @@ Suggests:
     ggdist,
     ggplot2,
     patchwork,
-    mirai,
     knitr,
     rmarkdown,
     tibble,

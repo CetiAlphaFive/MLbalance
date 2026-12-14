@@ -1,5 +1,19 @@
 # MLbalance (development version)
 
+## Forests of all permutations grown together; `parallel` removed
+
+* `fastcpt()` no longer has a `parallel` argument, and mirai is no longer
+  suggested. At `leaveout = 0` the forests (`"forest"`, `"forest.gini"`) of
+  the data's labels and of every permutation are grown 256 at a time by
+  `roadrunner::frf_many()`, on all cores but one (`options(fastcpt.num.threads
+  = )` changes that). Results are the same as before for the same `R.seed`.
+  With 1,000 permutations on a 16-thread machine, the call with two forests,
+  ferns and three linear tests took 8.3 s before, 4.2 s with `parallel =
+  TRUE`, and takes 4.5 s now (200 units; 15.8, 10.3 and 10.5 s at 500).
+  `frf_many()` needs roadrunner 0.0.0.9081; with an older roadrunner the
+  forests are grown one at a time as before. Code that passed `parallel =`
+  must drop it.
+
 ## Ensembles over a subset, 500 trees, logistic ferns calibration
 
 * `fastcpt()` gains `ensemble.methods`: the classifiers the ensemble averages,
@@ -155,11 +169,6 @@ the fitters listed here differ from earlier versions for the same seed.
   `"probability"` was the accuracy rate under another name. The default call
   (`metric = "rate"` for ferns at `leaveout = 0`) is unchanged. Needs
   roadrunner 0.0.0.9075 or later.
-* `parallel = TRUE` now gives results identical to `parallel = FALSE` for the
-  same `R.seed`. Parallel results will therefore differ from earlier versions.
-  Workers run in a private `mirai` compute profile, so daemons set up by the
-  user are left in place, and an error raised in a worker is reported, matching
-  the serial behaviour.
 * `ranger.seed` is deprecated: it never had an effect. Reproducibility is
   controlled by `R.seed`; the forest's own seed can be set with
   `classifier.args = list(seed = ...)`.

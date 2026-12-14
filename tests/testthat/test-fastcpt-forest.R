@@ -81,21 +81,6 @@ test_that("forest backend predicts held-out rows and joins an ensemble", {
   expect_setequal(names(ens$pvals), c("forest", "lm", "ensemble"))
 })
 
-test_that("forest backend gives the same result in parallel", {
-  skip_on_cran()
-  skip_if_not_installed("mirai")
-  skip_if(isTRUE(parallel::detectCores() < 3), "needs at least 3 cores")
-  # Workers load the installed package, which under devtools::test() may not be
-  # the code being tested.
-  skip_if_not(testthat::is_checking(), "only meaningful against the installed package")
-  d <- forest_data()
-  serial <- fastcpt(d$Z, d$W, class.methods = "forest", perm.N = 40, progress = FALSE)
-  par <- fastcpt(d$Z, d$W, class.methods = "forest", perm.N = 40, progress = FALSE,
-                 parallel = TRUE)
-  expect_equal(par$teststat, serial$teststat)
-  expect_equal(par$nulldist, serial$nulldist)
-})
-
 # ---- forest.gini: the same forest with Gini splits ---------------------------
 
 test_that("forest.gini is the forest backend with splitrule = 'gini'", {

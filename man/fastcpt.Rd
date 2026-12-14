@@ -24,7 +24,6 @@ fastcpt(
   comb.method = "fisher",
   R.seed = 1995,
   ranger.seed = 1995,
-  parallel = FALSE,
   alpha = 0.05,
   progress = interactive(),
   classifier.args = list()
@@ -80,11 +79,6 @@ be supplied.}
 \item{ranger.seed}{Deprecated and ignored. Reproducibility is controlled by
 \code{R.seed}; to fix the forest's own seed, pass
 \code{classifier.args = list(seed = ...)}.}
-
-\item{parallel}{Logical. If TRUE, uses mirai for parallel processing across permutations.
-Results are identical to \code{parallel = FALSE} for the same \code{R.seed}. Workers run
-in a private mirai compute profile, so daemons you have set up yourself are left untouched.
-Ignored (permutations run sequentially) when \code{paired = TRUE}.}
 
 \item{alpha}{Significance level for pass/fail determination. Default is 0.05, which is appropriate for experimental contexts where even slight classification ability is concerning. For observational studies, a lower threshold may be more appropriate.}
 
@@ -142,8 +136,7 @@ Non-parametric test for equality of multivariate distributions. Trains
 classifiers to distinguish observations by treatment label; if classification
 beats chance under permutation inference, the null of equal distributions is
 rejected. Derived from the \code{cpt} package (Gagnon-Bartsch), reworked for
-speed via a \pkg{roadrunner} random forest, random ferns, regularized logit (\code{glmnet2}), and
-an optional \code{mirai} parallel backend.
+speed via a \pkg{roadrunner} random forest, random ferns and regularized logit (\code{glmnet2}).
 
 Supported classifiers (\code{class.methods}):
 \itemize{

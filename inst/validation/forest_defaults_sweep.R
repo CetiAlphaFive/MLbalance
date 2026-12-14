@@ -58,7 +58,7 @@ run<-function(i){
   d<-if(tk$exp=="core") generate_data(tk$scenario,tk$n,P,RHO,tk$delta,dseed) else generate_realistic(tk$n,tk$delta,dseed,tk$scenario)
   t0<-proc.time()[3]
   pv<-tryCatch(unname(fastcpt(Z=d$X,T=d$W,class.methods="forest",classifier.args=CFG[[tk$config]],
-        perm.N=PERM,parallel=FALSE,progress=FALSE,R.seed=dseed)$pvals["forest"]),error=function(e)NA_real_)
+        perm.N=PERM,progress=FALSE,R.seed=dseed)$pvals["forest"]),error=function(e)NA_real_)
   el<-proc.time()[3]-t0
   cat(sprintf("%3d/%d | %-9s | %-12s n%-4d r%02d | %-7s p=%.3f | %5.1fs | elapsed %.0fs\n",
       i,tot,tk$exp,tk$scenario,tk$n,tk$rep,tk$config,pv,el,proc.time()[3]-t0all),file=PLOG,append=TRUE)

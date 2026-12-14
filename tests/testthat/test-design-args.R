@@ -151,22 +151,6 @@ test_that("lm backend is unaffected by a covariate named y", {
   expect_equal(named_y$pval, renamed$pval)
 })
 
-# ---- parallel ---------------------------------------------------------------
-
-test_that("parallel = TRUE surfaces worker errors", {
-  skip_on_cran()
-  skip_if_not_installed("mirai")
-  skip_if(isTRUE(parallel::detectCores() < 3), "needs at least 3 cores")
-  set.seed(1995)
-  # qda fails when a permutation leaves a rare dummy constant within a group
-  Z <- cbind(matrix(stats::rnorm(60 * 4), 60, 4), d = c(1, 1, rep(0, 58)))
-  W <- rep(c(0, 1), 30)
-  expect_error(
-    fastcpt(Z, W, class.methods = "qda", perm.N = 30, progress = FALSE, parallel = TRUE),
-    "parallel worker failed"
-  )
-})
-
 # ---- leaveout, covariate types, seeds ---------------------------------------
 
 test_that("leaveout must leave every arm some training units", {
@@ -226,41 +210,6 @@ test_that("summary.fastcpt reports the metric that was used", {
                 "Metric:\\s+Classification Rate")
   expect_output(summary(fastcpt(d$Z, W, perm.N = 10, progress = FALSE, metric = "mse")),
                 "Metric:\\s+Negative Mean Squared Error")
-})
-
-# ---- parallel ---------------------------------------------------------------
-
-test_that("parallel = TRUE leaves the user's mirai daemons in place", {
-  skip_on_cran()
-  skip_if_not_installed("mirai")
-  skip_if(isTRUE(parallel::detectCores() < 3), "needs at least 3 cores")
-  # Workers load the installed package, which under devtools::test() may not be
-  # the code being tested.
-  skip_if_not(testthat::is_checking(), "only meaningful against the installed package")
-  d <- design()
-  W <- rep(c(0, 1), each = d$n / 2)
-  mirai::daemons(1)
-  on.exit(mirai::daemons(0), add = TRUE)
-  res <- fastcpt(d$Z, W, perm.N = 20, progress = FALSE, parallel = TRUE)
-  expect_false(is.na(res$pval))
-  expect_true(mirai::daemons_set())
-  expect_false(mirai::daemons_set(.compute = "fastcpt"))
-})
-
-test_that("parallel = TRUE reproduces the serial result", {
-  skip_on_cran()
-  skip_if_not_installed("mirai")
-  skip_if(isTRUE(parallel::detectCores() < 3), "needs at least 3 cores")
-  # Workers load the installed package, which under devtools::test() may not be
-  # the code being tested.
-  skip_if_not(testthat::is_checking(), "only meaningful against the installed package")
-  d <- design()
-  W <- rep(c(0, 1), each = d$n / 2)
-  for (method in c("ferns", "forest")) {
-    serial <- fastcpt(d$Z, W, class.methods = method, perm.N = 30, progress = FALSE)
-    par <- fastcpt(d$Z, W, class.methods = method, perm.N = 30, progress = FALSE, parallel = TRUE)
-    expect_true(same_test(serial, par))
-  }
 })
 
 # ---- remaining input handling -----------------------------------------------

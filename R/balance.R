@@ -47,7 +47,7 @@ utils::globalVariables(c("estimator", "estimate", "val", ".dist", "arm", "compar
 #'   used as weights. Default is \code{c(0.01, 0.99)}, which caps inverse propensity
 #'   weights at 100. A warning is issued when any score is moved.
 #' @param fastcpt.args A named list of additional arguments to pass to \code{\link{fastcpt}}.
-#'   For example, \code{fastcpt.args = list(parallel = TRUE, leaveout = 0.2)}.
+#'   For example, \code{fastcpt.args = list(metric = "probability", leaveout = 0.2)}.
 #'   You can also pass classifier-specific hyperparameters through this list, e.g.,
 #'   \code{fastcpt.args = list(classifier.args = list(num.trees = 1000))} for the forest,
 #'   \code{list(classifier.args = list(ferns = 1000))} for the ferns, or

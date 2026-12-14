@@ -44,14 +44,14 @@ testthat 3, nine files under `tests/testthat/` (entry point `tests/testthat.R` �
 - `test-coverage.R` — internal helpers (e.g. `.make_ci` confidence intervals).
 - `test-adversarial.R` — hostile/edge inputs (e.g. character treatment labels, NAs in `X`, unequal group sizes).
 - `test-metric-default.R` — the `metric = NULL` auto-default.
-- `test-design-args.R` — clusters/blocks/paired handling, treatment coding, cluster ID types, input validation, `leaveout`, parallel.
+- `test-design-args.R` — clusters/blocks/paired handling, treatment coding, cluster ID types, input validation, `leaveout`, thread count.
 - `test-estimation.R` — propensity model and bounds, block design propensities, `fastcpt.args` handling, estimator comparison in `summary()`.
 
 ## Architecture
 
 Three-layer design, each layer an S3 class:
 
-1. **`fastcpt(Z, T, ...)`** (`R/fastcpt.R`) — The permutation test engine. Trains classifiers (ferns, roadrunner forest, elastic net, linear probability, rpart, LDA, or QDA) on real treatment labels, then on `perm.N` permuted labels to build a null distribution. Returns p-value, test statistic, and null distribution. Supports `parallel = TRUE` via `mirai`. S3 methods in `R/fastcpt.plot.R`.
+1. **`fastcpt(Z, T, ...)`** (`R/fastcpt.R`) — The permutation test engine. Trains classifiers (ferns, roadrunner forest, elastic net, linear probability, rpart, LDA, or QDA) on real treatment labels, then on `perm.N` permuted labels to build a null distribution. Returns p-value, test statistic, and null distribution. S3 methods in `R/fastcpt.plot.R`.
 
 2. **`balance(Y, W, X, ...)`** (`R/balance.R`) — The main user-facing function. Calls `fastcpt()` for the balance test, then for ATE estimation: DiM via `estimatr::difference_in_means` (clusters/blocks aware), and IPW / outcome-adjusted / AIPW via three separate causal forest fits (`.causal_forest()`, the frf engine copy) + `.average_treatment_effect(target.sample = "all")` (propensity: `roadrunner::boosted_regression_frf`, or with `blocks` the within-block treated share plus a `roadrunner::frf` regression forest for deviations; outcome: `roadrunner::boosted_regression_frf`). Handles multi-arm treatments via pairwise comparisons against a control level, with a joint K-class CPT. Detects extreme propensity scores and provides overlap-weighted (OW) fallback estimates. Returns S3 class "balance" with print/summary/plot methods.
 
@@ -76,19 +76,19 @@ Three-layer design, each layer an S3 class:
 - **Overlap diagnostics**: When propensity scores are < 0.05 or > 0.95, overlap-weighted estimates (Li, Morgan & Zaslavsky, 2018) are automatically computed via `.average_treatment_effect(target.sample = "overlap")`.
 - **Propensity bounds**: pscores are bounded to `pscore.bounds` (default `c(0.01, 0.99)`) before they are used as weights (warning emitted, raw range reported). Separately, scores outside `overlap.threshold` (default `c(0.05, 0.95)`), counted before bounding, trigger overlap-weighted (OW) fallback estimates. Return fields: `overlap_flag`, `n_extreme`, `overlap`, `overlap.threshold`, `pscore.bounds`.
 - **Estimator comparison**: `summary.balance()` reports differences between the four estimators divided by each pair's combined SE (`sqrt(SE1^2 + SE2^2)`), flagging ratios beyond 2. Descriptive only, no tests; there is no `ate_cov` field.
-- **Parallel**: `fastcpt(parallel = TRUE)` sets each worker's `RNGkind` to the caller's so results match the serial path for the same `R.seed`, and uses a private mirai compute profile (`.compute = "fastcpt"`). Workers load the *installed* package, so the serial-vs-parallel test is skipped under `devtools::test()` and runs only when checking with `NOT_CRAN=true` (`devtools::check()`, CI); plain `R CMD check` skips all three parallel tests as on-CRAN.
+- **Threads, no `parallel` argument**: at `leaveout = 0` the forests of the data's labels and of every permutation are grown 256 at a time by `roadrunner::frf_many()` (`.forest_batch_plan()` / `.forest_standin()` / `.forest_batch_collect()` / `.forest_batch_grow()`): a stand-in draws each forest's seed where `frf()` would have drawn it, so results equal the one-forest-at-a-time loop for the same `R.seed`. The loop stays when `frf_many()` is missing (roadrunner before 0.0.0.9081) or cannot take a forwarded argument, at `leaveout > 0`, and with a function-valued `metric`. Threads: `options(fastcpt.num.threads)`, default all cores but one; set it to 1 inside `mclapply` workers. The `parallel` argument and mirai were removed (2026-12-13).
 - **Paired test**: `fastcpt(paired = TRUE)` errors on multi-class treatments and unequal group sizes (previously silently produced invalid permutations). `fastcpt3()` and the mlr3 backend were removed.
 
 ## Dependencies
 
 **Imports**: estimatr, roadrunner
-**Suggests**: distributional, ggdist, ggplot2, patchwork, mirai, knitr, rmarkdown, tibble, withr, testthat
+**Suggests**: distributional, ggdist, ggplot2, patchwork, knitr, rmarkdown, tibble, withr, testthat
 
 **All fitters come from roadrunner** (Jack's instruction, 2026-12-08: no grf, no other fitter packages): ferns (`roadrunner::ferns`), forest (`roadrunner::frf`), `glmnet2` (`roadrunner::enet`), `rpart` (`roadrunner::cart`; the method keeps its name), `lda`/`qda`, boosted/regression forests for propensity and outcome models, `vip()`. `lm` is base R. Results differ from the grf/ranger/rFerns/glmnet/rpart versions for a given seed.
 
 **Causal forest**: MLbalance carries its own copy of the frf forest engine (C++ in `src/`, R in the generated `R/frf_engine.R`, private environment `.frf`; wrappers in `R/causal.R`). Never edit those files: re-sync with `dev/frf-engine/sync.R` (see `dev/frf-engine/README.md`). The copy lives in `.frf` so that its methods for class `frf` cannot intercept roadrunner's forests. `devtools::load_all()` compiles it.
 
-`estimatr` supplies the cluster/block-aware DiM estimator. Plotting/distribution deps (ggplot2, ggdist, distributional, patchwork) are **Suggests, not Imports** — plot/summary code must guard them with `requireNamespace()`. Classifier backends (glmnet, rpart, MASS) and the `mirai` parallel backend are optional too.
+`estimatr` supplies the cluster/block-aware DiM estimator. Plotting/distribution deps (ggplot2, ggdist, distributional, patchwork) are **Suggests, not Imports** — plot/summary code must guard them with `requireNamespace()`.
 
 ## Code Conventions
 

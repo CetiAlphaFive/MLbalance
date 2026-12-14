@@ -8,8 +8,7 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #' classifiers to distinguish observations by treatment label; if classification
 #' beats chance under permutation inference, the null of equal distributions is
 #' rejected. Derived from the \code{cpt} package (Gagnon-Bartsch), reworked for
-#' speed via a \pkg{roadrunner} random forest, random ferns, regularized logit (\code{glmnet2}), and
-#' an optional \code{mirai} parallel backend.
+#' speed via a \pkg{roadrunner} random forest, random ferns and regularized logit (\code{glmnet2}).
 #'
 #' Supported classifiers (\code{class.methods}):
 #' \itemize{
@@ -83,10 +82,6 @@ utils::globalVariables(c("pkgs", "rng_kind"))
 #' @param ranger.seed Deprecated and ignored. Reproducibility is controlled by
 #'   \code{R.seed}; to fix the forest's own seed, pass
 #'   \code{classifier.args = list(seed = ...)}.
-#' @param parallel Logical. If TRUE, uses mirai for parallel processing across permutations.
-#'   Results are identical to \code{parallel = FALSE} for the same \code{R.seed}. Workers run
-#'   in a private mirai compute profile, so daemons you have set up yourself are left untouched.
-#'   Ignored (permutations run sequentially) when \code{paired = TRUE}.
 #' @param alpha Significance level for pass/fail determination. Default is 0.05, which is appropriate for experimental contexts where even slight classification ability is concerning. For observational studies, a lower threshold may be more appropriate.
 #' @param progress Logical. If TRUE, displays a progress bar during permutation testing.
 #'   Defaults to \code{interactive()}.
@@ -150,17 +145,13 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     paired = FALSE, clusters = NULL, blocks = NULL,
     perm.N = 1000,
     leaveout.N = 100, comb.methods = c(class.methods, "ensemble"),
-    comb.method = "fisher", R.seed = 1995, ranger.seed = 1995, parallel = FALSE,
+    comb.method = "fisher", R.seed = 1995, ranger.seed = 1995,
     alpha = 0.05, progress = interactive(), classifier.args = list())
 {
     # Save and restore RNG state
     old_seed <- .save_rng_state()
     on.exit(.restore_rng_state(old_seed), add = TRUE)
 
-    # Check required packages based on what's needed
-    if (parallel && !requireNamespace("mirai", quietly = TRUE)) {
-        stop("Package 'mirai' is required for parallel processing.", call. = FALSE)
-    }
     if (!missing(ranger.seed))
         warning("'ranger.seed' is deprecated and has no effect; reproducibility is controlled by 'R.seed'. ",
                 "To set the forest's own seed use classifier.args = list(seed = ...).", call. = FALSE)
@@ -236,6 +227,9 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     test.methods = .gettestmethods(class.methods, classifier.args,
                                    ferns.classes = identical(metric_name, "rate"),
                                    raw.fit = identical(metric_name, "probability"))
+    # The package's own statistics draw no random numbers; a function the caller
+    # supplies might (see the batched forests below).
+    named.statistics <- is.character(metric) && is.character(ensemble.metric)
     if (is.character(metric))
         metric = .getmetric(metric)
     if (is.character(ensemble.metric))
@@ -264,13 +258,28 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
                                              marginal = "marginal" %in% class.methods,
                                              marginal2 = "marginal2" %in% class.methods) else NULL
 
+    # The statistics of one labelling. At leaveout = 0 the
+    # forests of the labellings (the data's and each permutation's) are grown
+    # many at a time by roadrunner::frf_many(), one call per forest method
+    # every 256 labellings: a stand-in draws each forest's seed where
+    # the forest would have drawn it, and the statistics that need forest
+    # predictions are filled in after the loop. `batch` is NULL when that
+    # cannot reproduce the loop exactly, and every forest is then fitted in
+    # the loop.
+    batch <- if (leaveout == 0 && named.statistics)
+        .forest_batch_plan(class.methods, classifier.args, ensemble.methods, train.methods,
+                           Z, T, frames, perm.N) else NULL
+    one.stat <- if (is.null(batch)) {
+        function(T) .getteststat(Z, T, leaveout, train.methods, test.methods, metric, ensemble.metric,
+                                 leaveout.N, frames = frames)
+    } else {
+        function(T) .forest_batch_collect(Z, T, batch, test.methods, metric, ensemble.metric, frames)
+    }
+
     # Get test statistic for real data
-    teststat <- .getteststat(Z, T, leaveout, train.methods, test.methods, metric, ensemble.metric, leaveout.N,
-                             frames = frames)
+    teststat <- one.stat(T)
 
     if (paired) {
-        # Note: paired permutation test does not support parallel execution.
-        # If parallel = TRUE with paired = TRUE, permutations run sequentially.
         if (nlevels(T) != 2L)
             stop("paired = TRUE requires a binary treatment (T must have exactly 2 levels).",
                  call. = FALSE)
@@ -285,8 +294,7 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
             newT[T == 0] = stats::rbinom(n_per_group, 1, 0.5)
             newT[T == 1] = 1 - newT[T == 0]
             newT = as.factor(newT)
-            nulldist[i, ] = .getteststat(Z, newT, leaveout, train.methods,
-                test.methods, metric, ensemble.metric, leaveout.N, frames = frames)
+            nulldist[i, ] = one.stat(newT)
             if (progress) utils::setTxtProgressBar(pb, i)
         }
         if (progress) close(pb)
@@ -298,63 +306,21 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
         # Wrap around rather than overflow when base_seed is near the integer maximum
         perm_seeds <- as.integer((as.numeric(base_seed) + seq_len(perm.N) - 1) %% .Machine$integer.max + 1)
 
-        if (parallel) {
-            # Chunk permutations across workers (1 chunk per core, not 1 perm per task)
-            n_workers <- parallel::detectCores() - 1L
-            if (is.na(n_workers) || n_workers < 1L) n_workers <- 1L
-            n_workers <- max(1L, min(n_workers, perm.N))
-            chunk_ids <- split(seq_len(perm.N), ceiling(seq_len(perm.N) * n_workers / perm.N))
-
-            # Private compute profile: leaves any daemons the user has set up alone
-            mirai::daemons(n_workers, dispatcher = FALSE, .compute = "fastcpt")
-            on.exit(mirai::daemons(0, .compute = "fastcpt"), add = TRUE)
-
-            # Each worker processes a chunk of pre-generated permutations
-            results <- mirai::mirai_map(chunk_ids, function(ids) {
-                # Load packages in worker
-                for (pkg in pkgs) require(pkg, character.only = TRUE, quietly = TRUE)
-                # Prevent forest thread oversubscription inside workers
-                options(fastcpt.num.threads = 1L)
-                # Daemons start with their own RNG kind; match the calling
-                # session so set.seed() below reproduces the serial streams.
-                do.call(RNGkind, as.list(rng_kind))
-
-                out <- matrix(NA, length(ids), length(train.methods) + 1)
-                for (j in seq_along(ids)) {
-                    set.seed(perm_seeds[ids[j]])
-                    out[j, ] <- .getteststat(Z, perm_Ts[[ids[j]]], leaveout, train.methods,
-                        test.methods, metric, ensemble.metric, leaveout.N, frames = frames)
-                }
-                out
-            }, Z = Z, frames = frames, leaveout = leaveout, train.methods = train.methods,
-               test.methods = test.methods, metric = metric,
-               ensemble.metric = ensemble.metric, leaveout.N = leaveout.N,
-               .getteststat = .getteststat, .train = .train,
-               .applyclassifiers = .applyclassifiers, .softmax = .softmax,
-               pkgs = .packages(), perm_Ts = perm_Ts, perm_seeds = perm_seeds,
-               rng_kind = RNGkind(), .compute = "fastcpt")[]
-
-            # A failed worker returns an error value instead of a matrix; stop
-            # (as the serial path does) rather than fill nulldist with it.
-            failed <- vapply(results, mirai::is_error_value, logical(1))
-            if (any(failed))
-                stop("fastcpt() parallel worker failed: ",
-                     as.character(results[[which(failed)[1L]]]), call. = FALSE)
-
-            # Reassemble results
-            for (k in seq_along(chunk_ids)) {
-                nulldist[chunk_ids[[k]], ] <- results[[k]]
-            }
-        } else {
-            if (progress) pb <- utils::txtProgressBar(min = 0, max = perm.N, style = 3)
-            for (i in seq_len(perm.N)) {
-                set.seed(perm_seeds[i])
-                nulldist[i, ] = .getteststat(Z, perm_Ts[[i]], leaveout, train.methods,
-                    test.methods, metric, ensemble.metric, leaveout.N, frames = frames)
-                if (progress) utils::setTxtProgressBar(pb, i)
-            }
-            if (progress) close(pb)
+        if (progress) pb <- utils::txtProgressBar(min = 0, max = perm.N, style = 3)
+        for (i in seq_len(perm.N)) {
+            set.seed(perm_seeds[i])
+            nulldist[i, ] = one.stat(perm_Ts[[i]])
+            if (progress) utils::setTxtProgressBar(pb, i)
         }
+        if (progress) close(pb)
+    }
+    if (!is.null(batch)) {
+        # The statistics that waited for their forests: row 1 is the data's
+        # labelling, the others the permutations in order.
+        done <- batch$store$out
+        stopifnot(batch$store$done == nrow(done))
+        teststat[batch$cols] <- done[1L, batch$cols]
+        nulldist[, batch$cols] <- done[-1L, batch$cols, drop = FALSE]
     }
     pvals = rep(NA, ncol(nulldist))
     names(pvals) = colnames(nulldist)
@@ -468,8 +434,6 @@ function (comb.method)
 #' The ensemble statistic over a subset of the classifiers
 #'
 #' `class.output` is units x classifiers x arms; `idx` picks the classifiers.
-#' Built here, not inside fastcpt(), so that the function sent to parallel
-#' workers carries only the statistic and the indices.
 #' @keywords internal
 #' @noRd
 .subset_ensemble <- function(ensemble.metric, idx) {
@@ -745,19 +709,7 @@ function (Z, T, leaveout, train.methods, test.methods, metric,
 function (method, classifier.args = list(), leaveout = 0)
 {
     if (method %in% c("forest", "forest.gini")) {
-        # `alpha` is not forwarded: classifier.args uses it for the elastic net's
-        # mixing parameter, and the forest's `alpha` means something else.
-        forest_keys <- setdiff(names(formals(roadrunner::frf)),
-                               c("formula", "data", "x", "y", "num.threads", "oob.error",
-                                 "write.forest", "alpha"))
-        user_args <- as.list(classifier.args[intersect(names(classifier.args), forest_keys)])
-        # A probability forest of extremely-randomized trees by default, with
-        # roadrunner's minimum node size of 10 and one random split per
-        # candidate variable. Its extratrees takes missing values.
-        forest_args <- utils::modifyList(list(num.trees = 500L, probability = TRUE,
-                                              splitrule = "extratrees"), user_args)
-        # "forest.gini" shares every setting with "forest" but the split rule.
-        if (method == "forest.gini") forest_args$splitrule <- "gini"
+        forest_args <- .forest_args(method, classifier.args)
         rval = function(Z, T, frames = NULL) {
             n_threads <- .fastcpt_threads()
             fit <- do.call(roadrunner::frf, c(
@@ -800,8 +752,7 @@ function (method, classifier.args = list(), leaveout = 0)
             X <- stats::model.matrix(~.^2, data = .fill_missing(X, fill))[, -1, drop = FALSE]
             y <- as.integer(T) - 1L
             # Folds are drawn from R's random number stream, so R.seed
-            # reproduces them. One thread: the fits are small, and fastcpt()
-            # may already be running permutations in parallel.
+            # reproduces them. One thread: the fits are small.
             fit <- roadrunner::enet(x = X, y = y, alpha = en_alpha, nfolds = n_folds,
                                     nthreads = 1L)
             list(fit = fit, cols = colnames(X), fill = fill)
@@ -886,6 +837,200 @@ function (method, classifier.args = list(), leaveout = 0)
         stop("Unknown classification method: ", method, call. = FALSE)
     }
     return(rval)
+}
+
+#' The arguments a forest method passes to roadrunner::frf()
+#' @keywords internal
+#' @noRd
+.forest_args <- function(method, classifier.args = list()) {
+    # `alpha` is not forwarded: classifier.args uses it for the elastic net's
+    # mixing parameter, and the forest's `alpha` means something else.
+    forest_keys <- setdiff(names(formals(roadrunner::frf)),
+                           c("formula", "data", "x", "y", "num.threads", "oob.error",
+                             "write.forest", "alpha"))
+    user_args <- as.list(classifier.args[intersect(names(classifier.args), forest_keys)])
+    # A probability forest of extremely-randomized trees by default, with
+    # roadrunner's minimum node size of 10 and one random split per
+    # candidate variable. Its extratrees takes missing values.
+    forest_args <- utils::modifyList(list(num.trees = 500L, probability = TRUE,
+                                          splitrule = "extratrees"), user_args)
+    # "forest.gini" shares every setting with "forest" but the split rule.
+    if (method == "forest.gini") forest_args$splitrule <- "gini"
+    forest_args
+}
+
+#' Whether, and how, the forests of the labellings can be grown many at a time
+#'
+#' At leaveout = 0 a forest method needs one forest per labelling of the same
+#' covariates, and only its out-of-bag class probabilities.
+#' `roadrunner::frf_many()` (roadrunner 0.0.0.9081) grows many such forests in
+#' one call, one fit per thread, each identical to the `roadrunner::frf()` fit
+#' with the same seed. Returns NULL when the loop of single fits has to stay:
+#' no forest method, a roadrunner without `frf_many()`, a forwarded forest
+#' argument that `frf_many()` does not have (weights, honesty, a "0x" seed,
+#' ...) or refuses (`respect.unordered.factors = "order"`, class-wise
+#' `sample.fraction` or `min.bucket`, other split rules, an invalid value:
+#' the loop then reports it as before), or data so large that fewer fits than
+#' threads fit in one call. Otherwise a list: `idx` the forest methods'
+#' positions in `class.methods`, `args` their `frf_many()` arguments,
+#' `train.methods` with a stand-in at each forest's position, `deferred`
+#' whether the ensemble waits for the forests, `keep` the other classifiers
+#' whose predictions it then needs, `cols` the statistics the forests fill in,
+#' `B` the number of labellings, `chunk` how many are grown per call, `store`
+#' what the loop records.
+#' @keywords internal
+#' @noRd
+.forest_batch_plan <- function(class.methods, classifier.args, ensemble.methods, train.methods,
+                               Z, T, frames, perm.N) {
+    idx <- which(class.methods %in% c("forest", "forest.gini"))
+    if (!length(idx)) return(NULL)
+    if (!exists("frf_many", envir = asNamespace("roadrunner"), inherits = FALSE)) return(NULL)
+    frf_many <- get("frf_many", envir = asNamespace("roadrunner"), inherits = FALSE)
+
+    n <- nrow(Z); K <- nlevels(T); B <- perm.N + 1L
+    ens <- match(ensemble.methods, class.methods)
+    deferred <- any(idx %in% ens)
+    keep <- if (deferred) setdiff(ens, idx) else integer(0)
+    # Labellings per frf_many() call: 256, which costs about 2% against one
+    # call for all of them and keeps the progress bar moving, or fewer so that
+    # the class probabilities held at once (n x K per labelling, forest method
+    # and kept classifier) stay within about 256 MB. A fit runs on one thread,
+    # so data so large that this leaves fewer fits than threads stay with the
+    # loop, whose forests spread their trees over the threads.
+    threads <- .fastcpt_threads()
+    chunk <- min(B, 256, floor(2^28 / (8 * n * K * (length(idx) + length(keep)))))
+    if (chunk < min(B, threads)) return(NULL)
+
+    allowed <- setdiff(names(formals(frf_many)), c("x", "y", "seeds", "num.threads", "na.action"))
+    x <- .forest_covariates(Z, frames)
+    args <- vector("list", length(idx))
+    for (f in seq_along(idx)) {
+        a <- .forest_args(class.methods[idx[f]], classifier.args)
+        # A seed in classifier.args is the seed of every fit, and frf() then
+        # draws nothing from R's stream.
+        seed <- a$seed
+        a$seed <- NULL
+        if (!is.null(seed) && !(is.numeric(seed) && length(seed) == 1L && is.finite(seed) &&
+                                seed == round(seed) && abs(seed) <= 2^53))
+            return(NULL)
+        if (!all(names(a) %in% allowed)) return(NULL)
+        # Arguments beyond the defaults: frf_many() must take them. One fit of
+        # the data's labels with a fixed seed asks it (no random number drawn).
+        if (!is.null(seed) || !identical(a, .forest_args(class.methods[idx[f]]))) {
+            probe <- tryCatch(do.call(frf_many, c(list(x = x, y = list(T), num.threads = 1L,
+                                                       seeds = if (is.null(seed)) 1 else seed), a)),
+                              error = function(e) NULL)
+            if (!identical(dim(probe), c(n, K, 1L))) return(NULL)
+        }
+        args[[f]] <- a
+        # The stand-in: draws the forest's seed as frf() does, fits nothing.
+        train.methods[[idx[f]]] <- .forest_standin(seed)
+    }
+    # The loop's record: `b` labellings seen, `done` of them with their forests
+    # grown, the labels, seeds and kept predictions of those still waiting,
+    # and `out`, the statistics the forests fill in (one row per labelling).
+    store <- new.env(parent = emptyenv())
+    store$b <- 0L
+    store$done <- 0L
+    store$T <- list()
+    store$kept <- list()
+    store$seeds <- matrix(NA_real_, chunk, length(idx))
+    store$out <- matrix(NA_real_, B, length(class.methods) + 1L)
+    list(idx = idx, args = args, train.methods = train.methods, deferred = deferred, keep = keep,
+         cols = c(idx, if (deferred) length(class.methods) + 1L), frf_many = frf_many,
+         B = B, chunk = as.integer(chunk), threads = threads, store = store)
+}
+
+#' A forest method's stand-in for the loop: the seed its fit would have used
+#'
+#' `roadrunner::frf()` without a seed draws one from R's stream with
+#' `sample.int(.Machine$integer.max, 1L)`; with a seed it draws nothing.
+#' @keywords internal
+#' @noRd
+.forest_standin <- function(seed = NULL) {
+    if (is.null(seed))
+        return(function(Z, T, frames = NULL) list(seed = as.double(sample.int(.Machine$integer.max, 1L))))
+    seed <- as.double(seed)
+    function(Z, T, frames = NULL) list(seed = seed)
+}
+
+#' One labelling's statistics without its forests
+#'
+#' What `.getteststat()` does at leaveout = 0, in the same order (every
+#' classifier trained, then every prediction, then the statistics), except
+#' that a forest method only draws its seed. Records the labels, the seeds and
+#' the predictions the ensemble will need; the forests' statistics, and the
+#' ensemble's when it averages a forest, are returned as NA and go to the
+#' store's `out` once `.forest_batch_grow()` has grown the forests: every
+#' `chunk` labellings, and at the last one.
+#' @keywords internal
+#' @noRd
+.forest_batch_collect <- function(Z, T, batch, test.methods, metric, ensemble.metric, frames) {
+    classifiers <- .train(Z, T, batch$train.methods, frames = frames)
+    n.class <- length(classifiers)
+    rval <- rep(NA, n.class + 1)
+    class.output <- rep(NA, nrow(Z) * n.class * length(levels(T)))
+    dim(class.output) <- c(nrow(Z), n.class, length(levels(T)))
+    others <- setdiff(seq_len(n.class), batch$idx)
+    for (i in others) class.output[, i, ] <- test.methods[[i]](Z, classifiers[[i]],
+                                                             testistrain = TRUE, frames = frames)
+    for (i in others) rval[i] <- metric(class.output[, i, ], T)
+    if (!batch$deferred) rval[n.class + 1] <- ensemble.metric(class.output, T)
+    store <- batch$store
+    b <- store$b <- store$b + 1L
+    k <- b - store$done
+    store$T[[k]] <- T
+    store$seeds[k, ] <- vapply(classifiers[batch$idx], function(fit) fit$seed, 0)
+    if (length(batch$keep)) store$kept[[k]] <- class.output[, batch$keep, , drop = FALSE]
+    if (k == batch$chunk || b == batch$B)
+        .forest_batch_grow(Z, batch, metric, ensemble.metric, frames)
+    rval
+}
+
+#' The forests of the labellings that wait, and the statistics that need them
+#'
+#' One `roadrunner::frf_many()` call per forest method, then for each
+#' labelling the same array of predictions and the same statistics as
+#' `.applyclassifiers()`, written to the store's `out` (the forest methods'
+#' columns and, when it averages a forest, the ensemble's). The seeds are
+#' given, so no random number is drawn.
+#' @keywords internal
+#' @noRd
+.forest_batch_grow <- function(Z, batch, metric, ensemble.metric, frames) {
+    store <- batch$store
+    m <- store$b - store$done
+    n.class <- length(batch$train.methods)
+    # The class codes are what a forest sees; the paired test's permuted labels
+    # are named "0" and "1" whatever the data's are.
+    if (is.null(store$lev)) store$lev <- levels(store$T[[1L]])
+    lev <- store$lev
+    labels <- lapply(store$T[seq_len(m)], function(t) { levels(t) <- lev; t })
+    x <- .forest_covariates(Z, frames)
+    prob <- lapply(seq_along(batch$idx), function(f)
+        do.call(batch$frf_many, c(list(x = x, y = labels, seeds = store$seeds[seq_len(m), f],
+                                       num.threads = batch$threads), batch$args[[f]])))
+    for (k in seq_len(m)) {
+        T <- store$T[[k]]
+        class.output <- rep(NA, nrow(Z) * n.class * length(lev))
+        dim(class.output) <- c(nrow(Z), n.class, length(lev))
+        if (length(batch$keep)) class.output[, batch$keep, ] <- store$kept[[k]]
+        for (f in seq_along(batch$idx)) {
+            # Out-of-bag class probabilities, columns in level order. A row
+            # that was in every tree's sample has none (NA) and gets equal
+            # shares.
+            p <- prob[[f]][, , k]
+            never <- is.na(p[, 1])
+            if (any(never)) p[never, ] <- 1 / ncol(p)
+            class.output[, batch$idx[f], ] <- p
+        }
+        row <- store$done + k
+        for (i in batch$idx) store$out[row, i] <- metric(class.output[, i, ], T)
+        if (batch$deferred) store$out[row, n.class + 1L] <- ensemble.metric(class.output, T)
+    }
+    store$done <- store$b
+    store$T <- list()
+    store$kept <- list()
+    invisible(NULL)
 }
 
 #' @keywords internal
