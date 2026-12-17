@@ -164,8 +164,12 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
         stop("perm.N must be a positive integer.", call. = FALSE)
     if (length(T) != nrow(Z))
         stop("T must have the same length as the number of rows of Z.", call. = FALSE)
-    if (any(is.na(Z)))
-        warning("Z contains NA or NaN values. Results may be unreliable; consider imputing before running fastcpt().", call. = FALSE)
+    fills <- intersect(class.methods, c("lm", "glmnet2", "rpart", "lda", "qda"))
+    if (length(fills) && anyNA(Z))
+        warning("Z has missing values. ", paste0("\"", fills, "\"", collapse = ", "),
+                if (length(fills) == 1L) " fills" else " fill",
+                " them with the column median or the most common level; \"forest\", \"forest.gini\", ",
+                "\"ferns\", \"marginal\" and \"marginal2\" take missing values directly.", call. = FALSE)
     if (any(is.na(T)))
         stop("T contains NA values.", call. = FALSE)
 

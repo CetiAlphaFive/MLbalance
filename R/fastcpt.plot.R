@@ -70,7 +70,7 @@ plot.fastcpt <- function(x, breaks = 25, ...){
     ggplot2::labs(
       x = x_label,
       y = "Density",
-      title = "Classification Permutation Test Result",
+      title = if (inherits(x, "probe")) "PROBE Result" else "Classification Permutation Test Result",
       subtitle = subtitle_text
     ) +
     .g_theme(subtitle_color = color_select) +
@@ -118,7 +118,11 @@ summary.fastcpt <- function(object, ...) {
 
   cat("\n")
   cat("======================================================\n")
-  cat("       Classification Permutation Test Results        \n")
+  if (inherits(object, "probe")) {
+    cat("                    PROBE Results                     \n")
+  } else {
+    cat("       Classification Permutation Test Results        \n")
+  }
   cat("======================================================\n\n")
 
   # Determine pass/fail

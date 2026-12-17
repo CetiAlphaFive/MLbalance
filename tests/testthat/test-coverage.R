@@ -313,7 +313,7 @@ test_that("fastcpt handles data.frame Z with Date column", {
 # FASTCPT: warnings for NA in Z
 # ============================================================================
 
-test_that("fastcpt warns on NA in Z", {
+test_that("fastcpt says which learners fill missing values, and is quiet for those that take them", {
   set.seed(1995)
   n <- 200
   p <- 3
@@ -321,9 +321,13 @@ test_that("fastcpt warns on NA in Z", {
   Z[1, 1] <- NA
   W <- rep(c(1, 2), each = n / 2)
 
+  expect_no_warning(
+    fastcpt(Z, W, class.methods = c("forest", "ferns", "marginal"), metric = "probability",
+            perm.N = 20, progress = FALSE)
+  )
   expect_warning(
-    fastcpt(Z, W, class.methods = "forest", perm.N = 20, progress = FALSE),
-    "NA or NaN"
+    fastcpt(Z, W, class.methods = "lm", perm.N = 20, progress = FALSE),
+    "\"lm\" fills them"
   )
 })
 

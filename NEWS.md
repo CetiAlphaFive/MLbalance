@@ -1,5 +1,23 @@
 # MLbalance (development version)
 
+## `probe()`, the recommended balance test
+
+* New `probe(X, W)`: PROBE, the Permutation Review Of Balance in Experiments.
+  One p-value from four checks run on the same permutations: two forests and
+  ferns averaged, the best single covariate (a max-t test, missingness
+  included), a linear model (an F-test), and variances and covariances (a
+  max-t test on second moments). The overall p-value is the smallest of the
+  four, judged against the smallest of the four in each permutation.
+  Arguments: `perm.N`, `clusters`, `blocks`, `paired`, `seed`, `alpha`,
+  `progress`. Missing values are used as they are, with no advice to impute.
+* `fastcpt()` is unchanged and is the engine underneath: `probe()` equals one
+  `fastcpt()` call (given in `?probe`) at the same seed. Use `fastcpt()` for
+  custom setups. `balance()` is unchanged.
+* `fastcpt()` no longer advises imputing missing values. It says nothing when
+  every classifier takes them directly (`"forest"`, `"forest.gini"`,
+  `"ferns"`, `"marginal"`, `"marginal2"`), and otherwise names the ones that
+  fill them with the column median or the most common level.
+
 ## Forests of all permutations grown together; `parallel` removed
 
 * `fastcpt()` no longer has a `parallel` argument, and mirai is no longer
