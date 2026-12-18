@@ -203,15 +203,6 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     if ("T" %in% colnames(Z))
         colnames(Z)[colnames(Z) == "T"] <- make.unique(c(colnames(Z), "T.covariate"))[ncol(Z) + 1L]
 
-    # The ferns' limit: unordered factors with at most 30 levels
-    if ("ferns" %in% class.methods && is.data.frame(Z)) {
-      high_card <- vapply(Z, function(x) is.factor(x) && !is.ordered(x) && nlevels(x) > 30, logical(1))
-      if (any(high_card)) {
-        stop(sprintf(
-          "The ferns classifier takes unordered factors with <= 30 levels. Offending covariate(s): %s. Collapse levels, convert to ordered factor, or use class.method = 'forest'.",
-          paste(names(Z)[high_card], collapse = ", ")), call. = FALSE)
-      }
-    }
 
     .validate_clusters_blocks(clusters, blocks, length(T), paired)
     if (!is.null(clusters)) .validate_clusters_treatment(T, clusters)
@@ -555,7 +546,7 @@ function (method, classifier.args = list(), ferns.classes = FALSE, raw.fit = FAL
             rval = function(Z, classifier, testistrain = FALSE, frames = NULL) {
                 if (testistrain)
                     return(.softmax(classifier))
-                else return(.softmax(classifier, Z))
+                else return(.softmax(classifier, .ferns_x(Z)))
             }
         }
         else {
@@ -573,7 +564,7 @@ function (method, classifier.args = list(), ferns.classes = FALSE, raw.fit = FAL
                 if (testistrain)
                     prob <- stats::predict(classifier, type = "prob", calibration = calibration)
                 else
-                    prob <- stats::predict(classifier, data.frame(Z), type = "prob",
+                    prob <- stats::predict(classifier, .ferns_x(data.frame(Z)), type = "prob",
                                            calibration = calibration)
                 return(as.matrix(prob))
             }
@@ -744,7 +735,7 @@ function (method, classifier.args = list(), leaveout = 0)
         fern_depth <- if (!is.null(classifier.args$depth)) classifier.args$depth else 5L
         rval = function(Z, T, frames = NULL) {
             n_threads <- .fastcpt_threads()
-            return(roadrunner::ferns(x = .covariate_frame(Z, frames, data.frame), y = T,
+            return(roadrunner::ferns(x = .ferns_x(.covariate_frame(Z, frames, data.frame)), y = T,
                                      ferns = n_ferns, depth = fern_depth,
                                      nthreads = n_threads))
         }
@@ -1286,6 +1277,23 @@ function (trnZ, trnT, train.methods, frames = NULL)
 #' @noRd
 .covariate_frame <- function(Z, frames = NULL, convert = data.frame) {
     if (is.null(frames)) convert(Z) else frames$x
+}
+
+# Covariates for the ferns: roadrunner's ferns take unordered factors of up to
+# 30 levels, so a factor with more levels (a US state, say) becomes one 0/1
+# column per level, missing where the factor is missing.
+#' @keywords internal
+#' @noRd
+.ferns_x <- function(X) {
+    if (!is.data.frame(X)) return(X)
+    big <- vapply(X, function(v) is.factor(v) && !is.ordered(v) && nlevels(v) > 30L, logical(1))
+    if (!any(big)) return(X)
+    out <- lapply(names(X), function(nm) {
+        v <- X[[nm]]
+        if (!big[[nm]]) return(stats::setNames(list(v), nm))
+        stats::setNames(lapply(levels(v), function(l) as.numeric(v == l)), paste0(nm, "=", levels(v)))
+    })
+    as.data.frame(unlist(out, recursive = FALSE), check.names = FALSE)
 }
 
 # Covariates for the forest backend: a numeric matrix as it is (the forest

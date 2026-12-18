@@ -198,12 +198,18 @@ test_that("balance() handles duplicate column names in X", {
   expect_s3_class(result, "balance")
 })
 
-test_that("balance() errors on high-cardinality factor (50 states) with ferns", {
-  # BUG #2: rFerns hard limit on unordered factors with >30 levels.
-  # Now gives an informative error upstream.
+test_that("the ferns take a factor with more than 30 levels (50 states)", {
+  # roadrunner's ferns take unordered factors of up to 30 levels; fastcpt()
+  # hands them a larger factor as one 0/1 column per level.
   d <- make_clean_data(n = 200, p = 2)
   d$X$state <- factor(sample(state.abb, 200, replace = TRUE))
-  expect_error(balance(W = d$W, X = d$X, perm.N = 50), "30 levels")
+  d$X$state[1:3] <- NA
+  r <- fastcpt(d$X, d$W, class.methods = "ferns", metric = "probability", perm.N = 20, progress = FALSE)
+  expect_true(is.finite(r$pval))
+  r <- fastcpt(d$X, d$W, class.methods = "ferns", metric = "rate", perm.N = 20, progress = FALSE)
+  expect_true(is.finite(r$pval))
+  p <- probe(d$X, d$W, perm.N = 20, progress = FALSE)
+  expect_true(is.finite(p$pval))
 })
 
 # ============================================================================
