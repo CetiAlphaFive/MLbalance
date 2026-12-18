@@ -77,6 +77,23 @@ test_that("probe() with clusters tests one row per cluster", {
                "not constant within cluster")
 })
 
+test_that("probe() runs on small samples and mixed designs", {
+  ok <- function(x) is.finite(x$pval) && x$pval > 0 && x$pval <= 1 && all(is.finite(x$views))
+  set.seed(4)
+  X <- data.frame(age = rnorm(30), inc = c(NA, rexp(29)), grp = factor(sample(c("a", "b", "c"), 30, TRUE)),
+                  ord = factor(sample(1:3, 30, TRUE), ordered = TRUE))
+  expect_true(ok(probe(X[1:10, ], rep(0:1, 5), perm.N = 20, progress = FALSE)))
+  expect_true(ok(probe(data.frame(x = rnorm(12)), rep(0:1, 6), perm.N = 20, progress = FALSE)))
+  expect_true(ok(probe(as.data.frame(matrix(rnorm(30 * 40), 30)), rep(0:1, 15), perm.N = 20, progress = FALSE)))
+  expect_true(ok(probe(X[1:20, ], rep(1:3, length.out = 20), perm.N = 20, progress = FALSE)))
+  cl <- rep(1:10, each = 3)
+  expect_true(ok(probe(X, rep(c("a", "b", "c", "a", "b", "c", "a", "b", "c", "a"), each = 3),
+                       clusters = cl, blocks = rep(1:2, each = 15), perm.N = 20, progress = FALSE)))
+  expect_true(ok(probe(X, as.vector(replicate(15, sample(0:1))), blocks = rep(1:15, each = 2),
+                       perm.N = 20, progress = FALSE)))
+  expect_true(ok(probe(X, c(rep(1, 4), rep(0, 26)), perm.N = 20, progress = FALSE)))
+})
+
 test_that("probe() is a fixed setup: custom classifiers go through fastcpt()", {
   d <- probe_data()
   expect_error(probe(d$X, d$W, class.methods = "lm"), "unused argument")
