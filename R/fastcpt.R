@@ -184,8 +184,14 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
 
     # Convert character/Date/logical columns for the classifiers (numeric or factor)
     if (is.matrix(Z) && is.logical(Z)) storage.mode(Z) <- "numeric"
+    # Labelled columns (haven's Stata/SPSS imports, other vctrs classes) become
+    # their plain values; base functions such as median() refuse some of them.
+    .plain <- function(x) if (!is.factor(x) && !inherits(x, c("Date", "POSIXt")) && !is.null(oldClass(x)) &&
+                              is.atomic(unclass(x))) as.vector(unclass(x)) else x
+    T <- .plain(T)
     if (is.data.frame(Z)) {
       for (j in seq_along(Z)) {
+        Z[[j]] <- .plain(Z[[j]])
         if (is.character(Z[[j]])) Z[[j]] <- as.factor(Z[[j]])
         if (is.logical(Z[[j]])) Z[[j]] <- as.numeric(Z[[j]])
         if (inherits(Z[[j]], "Date") || inherits(Z[[j]], "POSIXt")) Z[[j]] <- as.numeric(Z[[j]])

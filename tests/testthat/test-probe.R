@@ -94,6 +94,15 @@ test_that("probe() runs on small samples and mixed designs", {
   expect_true(ok(probe(X, c(rep(1, 4), rep(0, 26)), perm.N = 20, progress = FALSE)))
 })
 
+test_that("probe() takes labelled columns from Stata and SPSS files", {
+  skip_if_not_installed("haven")
+  set.seed(5)
+  X <- data.frame(a = rnorm(60))
+  X$b <- haven::labelled(sample(c(1, 2, NA), 60, TRUE), c(yes = 1, no = 2))
+  W <- haven::labelled(rep(0:1, 30), c(control = 0, treated = 1))
+  expect_true(is.finite(probe(X, W, perm.N = 20, progress = FALSE)$pval))
+})
+
 test_that("probe() is a fixed setup: custom classifiers go through fastcpt()", {
   d <- probe_data()
   expect_error(probe(d$X, d$W, class.methods = "lm"), "unused argument")
