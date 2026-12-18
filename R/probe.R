@@ -34,6 +34,15 @@
 #' differs between arms, and the linear model fills them in. Do not impute
 #' first; that would hide imbalance in what is missing.
 #'
+#' With \code{clusters}, treatment is assigned by cluster, so \code{probe()}
+#' tests one row per cluster: each covariate's cluster average, its spread
+#' within the cluster, the share missing, and the cluster's size when sizes
+#' differ. The four checks then compare clusters, and treatment labels are
+#' permuted across clusters (within blocks, if \code{blocks} is given). This
+#' catches clusters that differ in their averages, in their spread or in their
+#' size, and it is not swamped by covariates that are constant within clusters.
+#' The cluster rows are returned as \code{cluster.X}.
+#'
 #' @param X The covariates: a data frame or matrix with one row per unit.
 #' @param W The treatment, one value per row of \code{X}. Two or more arms.
 #' @param perm.N Number of permutations. Default 1000.
@@ -64,6 +73,14 @@ probe <- function(X, W, perm.N = 1000, clusters = NULL, blocks = NULL, paired = 
                   seed = 1995, alpha = 0.05, progress = interactive()) {
     learners <- c("forest", "forest.gini", "ferns")
     views <- c("ensemble", "marginal", "lm", "marginal2")
+    unit.clusters <- clusters
+    if (!is.null(clusters)) {
+        # Treatment is assigned by cluster, so test one row per cluster.
+        .validate_clusters_blocks(clusters, blocks, NROW(X), paired)
+        .validate_clusters_treatment(W, clusters)
+        rows <- .probe_cluster_rows(X, W, clusters, blocks)
+        X <- rows$X; W <- rows$W; blocks <- rows$blocks; clusters <- NULL
+    }
     # fastcpt() notes that "lm" fills missing values. That is by design here: the
     # single-covariate check tests missingness itself, so no note is needed.
     out <- withCallingHandlers(
@@ -76,9 +93,55 @@ probe <- function(X, W, perm.N = 1000, clusters = NULL, blocks = NULL, paired = 
             if (grepl("Z has missing values", conditionMessage(w), fixed = TRUE))
                 invokeRestart("muffleWarning")
         })
+    if (!is.null(unit.clusters)) {
+        out$clusters <- unit.clusters
+        out$cluster.X <- X
+    }
     out$views <- stats::setNames(out$pvals[views], .probe_views)
     class(out) <- c("probe", "fastcpt")
     out
+}
+
+# One row per cluster for a cluster-randomized design: each covariate's cluster
+# average, its spread within the cluster (standard deviation, for columns with
+# more than two values), the share missing (for columns with missing values),
+# and the number of units (when cluster sizes differ). Factors count as one
+# indicator per level, ordered factors as their level numbers. Columns that are
+# constant across clusters are dropped. Row-level checks would be swamped by any
+# covariate that is constant within clusters.
+.probe_cluster_rows <- function(X, W, clusters, blocks = NULL) {
+    X <- as.data.frame(X)
+    cols <- list()
+    for (nm in names(X)) {
+        v <- X[[nm]]
+        if (is.ordered(v)) v <- as.integer(v)
+        if (is.character(v) || is.factor(v)) {
+            v <- factor(v)
+            for (lv in levels(v)) cols[[paste0(nm, "=", lv)]] <- as.numeric(v == lv)
+        } else {
+            cols[[nm]] <- as.numeric(v)
+        }
+    }
+    cl <- factor(clusters)
+    avg <- function(v) as.vector(tapply(v, cl, function(x) if (all(is.na(x))) NA_real_ else mean(x, na.rm = TRUE)))
+    out <- list()
+    for (nm in names(cols)) {
+        v <- cols[[nm]]
+        out[[nm]] <- avg(v)
+        if (length(unique(v[!is.na(v)])) > 2L)
+            out[[paste0("sd(", nm, ")")]] <- as.vector(tapply(v, cl, function(x) {
+                x <- x[!is.na(x)]
+                if (length(x) < 2L) NA_real_ else stats::sd(x)
+            }))
+        if (anyNA(v)) out[[paste0("missing(", nm, ")")]] <- avg(as.numeric(is.na(v)))
+    }
+    size <- as.vector(table(cl))
+    if (length(unique(size)) > 1L) out[["units"]] <- size
+    out <- as.data.frame(out, check.names = FALSE)
+    keep <- vapply(out, function(v) length(unique(v[!is.na(v)])) > 1L, logical(1))
+    first <- match(levels(cl), cl)
+    list(X = out[, keep, drop = FALSE], W = W[first],
+         blocks = if (is.null(blocks)) NULL else blocks[first])
 }
 
 # The four checks, in the order of `views` above, as print.probe() names them.

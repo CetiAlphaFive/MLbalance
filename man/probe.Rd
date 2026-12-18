@@ -81,6 +81,15 @@ Missing values in \code{X} are used, not dropped: the forests and ferns take
 them as they are, the single-covariate check tests whether missingness
 differs between arms, and the linear model fills them in. Do not impute
 first; that would hide imbalance in what is missing.
+
+With \code{clusters}, treatment is assigned by cluster, so \code{probe()}
+tests one row per cluster: each covariate's cluster average, its spread
+within the cluster, the share missing, and the cluster's size when sizes
+differ. The four checks then compare clusters, and treatment labels are
+permuted across clusters (within blocks, if \code{blocks} is given). This
+catches clusters that differ in their averages, in their spread or in their
+size, and it is not swamped by covariates that are constant within clusters.
+The cluster rows are returned as \code{cluster.X}.
 }
 \examples{
 \donttest{

@@ -59,6 +59,24 @@ test_that("probe() takes clustered, blocked, paired and multi-arm designs", {
   expect_true(ok(probe(as.matrix(d$X[c("a", "b", "d")]), d$W, perm.N = 20, progress = FALSE)))
 })
 
+test_that("probe() with clusters tests one row per cluster", {
+  set.seed(3)
+  cl <- rep(1:30, times = sample(3:8, 30, TRUE))
+  n <- length(cl)
+  X <- data.frame(x = rnorm(n), g = factor(sample(c("a", "b"), n, TRUE)),
+                  region = rep(rnorm(30), table(cl)))
+  X$x[1:5] <- NA
+  W <- rbinom(30, 1, 0.5)[cl]
+  p <- probe(X, W, clusters = cl, perm.N = 20, progress = FALSE)
+  expect_equal(nrow(p$cluster.X), 30)
+  expect_true(all(c("x", "sd(x)", "missing(x)", "g=a", "region", "units") %in% names(p$cluster.X)))
+  expect_false("sd(g=a)" %in% names(p$cluster.X))
+  expect_identical(p$clusters, cl)
+  expect_true(is.finite(p$pval))
+  expect_error(probe(X, replace(W, 1, 1 - W[1]), clusters = cl, perm.N = 20, progress = FALSE),
+               "not constant within cluster")
+})
+
 test_that("probe() is a fixed setup: custom classifiers go through fastcpt()", {
   d <- probe_data()
   expect_error(probe(d$X, d$W, class.methods = "lm"), "unused argument")

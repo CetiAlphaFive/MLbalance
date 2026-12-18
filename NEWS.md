@@ -10,6 +10,10 @@
   four, judged against the smallest of the four in each permutation.
   Arguments: `perm.N`, `clusters`, `blocks`, `paired`, `seed`, `alpha`,
   `progress`. Missing values are used as they are, with no advice to impute.
+* `probe(clusters = )` tests one row per cluster: each covariate's cluster
+  average, its spread within the cluster, the share missing, and the cluster's
+  size when sizes differ. Row-level checks were swamped by any covariate that is
+  constant within clusters and found almost no cluster imbalance.
 * `fastcpt()` is unchanged and is the engine underneath: `probe()` equals one
   `fastcpt()` call (given in `?probe`) at the same seed. Use `fastcpt()` for
   custom setups. `balance()` is unchanged.
