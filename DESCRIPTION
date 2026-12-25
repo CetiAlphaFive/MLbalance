@@ -12,6 +12,8 @@ Depends: R (>= 4.1.0)
 Imports:
     estimatr,
     roadrunner (>= 0.0.0.9076)
+Remotes:
+    CetiAlphaFive/roadrunner
 SystemRequirements: C++17
 Suggests:
     distributional,
