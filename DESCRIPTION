@@ -19,6 +19,7 @@ Suggests:
     distributional,
     ggdist,
     ggplot2,
+    haven,
     patchwork,
     knitr,
     rmarkdown,
