@@ -285,6 +285,30 @@ test_that("fastcpt works with comb.method = 'min'", {
   expect_true(is.numeric(res$pval))
 })
 
+test_that("the combined p-value ranks the data's labelling with the permutations", {
+  set.seed(1995)
+  n <- 60
+  Z <- matrix(rnorm(n * 3), n, 3)
+  W <- rep(c(1, 2), each = n / 2)
+  combine <- list(min = min, fisher = function(x) mean(log(x)))
+  for (cm in names(combine)) {
+    res <- fastcpt(Z, W, class.methods = c("marginal", "lm"), comb.method = cm,
+                   perm.N = 19, progress = FALSE)
+    # Every labelling's p-value among all 20, the data's in row 1.
+    all.p <- apply(rbind(res$teststat, res$nulldist), 2,
+                   function(s) 1 - (rank(s, ties.method = "min") - 1) / 20)
+    expect_equal(unname(all.p[1, ]), unname(res$pvals))
+    comb <- apply(all.p, 1, combine[[cm]])
+    expect_equal(res$pval, mean(comb <= comb[1]))
+    # The smallest of K p-values costs at most a factor K (here 3, with the
+    # ensemble) and cannot fall below the smallest.
+    if (cm == "min") {
+      expect_gte(res$pval, min(res$pvals))
+      expect_lte(res$pval, 3 * min(res$pvals))
+    }
+  }
+})
+
 test_that("fastcpt works with leaveout = 1 (LOO)", {
   set.seed(1995)
   n <- 50  # small for LOO speed
