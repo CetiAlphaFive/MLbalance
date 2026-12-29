@@ -435,3 +435,60 @@ test_that("marginal2 takes factors, missing values, several arms and held-out ro
   expect_named(four$pvals, c("ferns", "marginal", "lm", "marginal2", "ensemble"))
   expect_output(print(summary(four)), "Best Single Second Moment")
 })
+
+# ---- bgam backend: smooth curves ----------------------------------------------
+
+test_that("bgam scores the boosted additive logistic model on the arms", {
+  set.seed(12)
+  n <- 120
+  Z <- matrix(rnorm(n * 3), n, 3)
+  W <- rbinom(n, 1, stats::plogis(2 * abs(Z[, 1]) - 1.5))
+  res <- fastcpt(Z, W, class.methods = "bgam", perm.N = 50, progress = FALSE)
+  p1 <- roadrunner::bgam(Z, W, family = "binomial", mstop = 50, nthreads = 1)$fitted.values
+  expect_equal(unname(res$teststat), mean(ifelse(W == 1, p1, 1 - p1)))
+  expect_lt(res$pval, 0.05)
+  expect_gt(fastcpt(Z, W, class.methods = "lm", perm.N = 50, progress = FALSE)$pval, 0.05)
+  # the scale of a covariate does not matter, however different the scales are
+  far <- fastcpt(sweep(Z, 2, c(1e-6, 1, 1e8), "*"), W, class.methods = "bgam", perm.N = 20, progress = FALSE)
+  expect_equal(far$teststat, res$teststat)
+  few <- fastcpt(Z, W, class.methods = "bgam", perm.N = 5, progress = FALSE, classifier.args = list(mstop = 5))
+  expect_lt(few$teststat, res$teststat)
+  expect_output(print(summary(res)), "Smooth Curves")
+})
+
+test_that("bgam takes factors, missing values, several arms, held-out rows and constant columns", {
+  Z <- lm_frame()
+  W <- rep(c(0, 1), each = 60)
+  Z$x1[c(2, 40, 100)] <- NA
+  Z$f[c(9, 77)] <- NA
+  Z$one <- factor("only")
+  run <- function(Z, W, ...) fastcpt(Z, W, class.methods = "bgam", perm.N = 20, progress = FALSE, ...)
+  expect_no_warning(full <- run(Z, W))
+  expect_true(is.finite(full$pval))
+  expect_false(anyNA(full$nulldist))
+  arms <- rep(c("a", "b", "c"), 40)
+  three <- run(Z, arms)
+  expect_true(is.finite(three$pval))
+  # the names of the arms do not matter
+  expect_equal(run(Z, c(a = "z", b = "y", c = "x")[arms])$teststat, three$teststat)
+  expect_true(is.finite(run(Z, W, leaveout = 10, leaveout.N = 3)$pval))
+  expect_true(is.finite(run(Z, arms, leaveout = 5, leaveout.N = 3)$pval))
+  # nothing to learn from
+  flat <- run(data.frame(k = rep(1, 120)), W)
+  expect_equal(unname(flat$teststat), 0.5)
+  expect_equal(unname(flat$pval), 1)
+  expect_equal(unname(run(data.frame(k = rep(1, 120)), W, leaveout = 5, leaveout.N = 2)$teststat), 0.5)
+})
+
+test_that("bgam leaves the other classifiers' results as they are", {
+  set.seed(13)
+  Z <- matrix(rnorm(80 * 3), 80, 3)
+  W <- rep(0:1, 40)
+  cm <- c("forest", "ferns", "marginal")
+  run <- function(m) fastcpt(Z, W, class.methods = m, ensemble.methods = cm, metric = "probability",
+                             perm.N = 20, progress = FALSE)
+  with <- run(c(cm, "bgam"))
+  without <- run(cm)
+  expect_equal(with$pvals[c(cm, "ensemble")], without$pvals)
+  expect_equal(with$nulldist[, c(cm, "ensemble")], without$nulldist)
+})
