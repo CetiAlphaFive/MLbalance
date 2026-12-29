@@ -364,10 +364,15 @@ test_that("ensemble.methods averages a subset of the classifiers", {
   expect_equal(sub$nulldist[, "ensemble"], rowMeans(sub$nulldist[, c("ferns", "lm")]))
   expect_identical(sub$ensemble.methods, c("ferns", "lm"))
 
-  # the overall p-value is the smallest of the two, calibrated by permutation
-  np <- function(x) 1 - (rank(x, ties.method = "min") - 1) / length(x)
-  null.min <- pmin(np(sub$nulldist[, "ensemble"]), np(sub$nulldist[, "marginal"]))
-  expect_equal(sub$pval, (sum(null.min <= min(sub$pvals[c("ensemble", "marginal")])) + 1) / 31)
+  # the overall p-value is the smallest of the two, calibrated by permutation:
+  # the data's labelling (first) is ranked together with the 30 permutations
+  np <- function(k) {
+    x <- c(sub$teststat[[k]], sub$nulldist[, k])
+    1 - (rank(x, ties.method = "min") - 1) / length(x)
+  }
+  all.min <- pmin(np("ensemble"), np("marginal"))
+  expect_equal(all.min[1], min(sub$pvals[c("ensemble", "marginal")]))
+  expect_equal(sub$pval, sum(all.min <= all.min[1]) / 31)
 
   # one classifier in the ensemble is that classifier
   one <- run(class.methods = cm, ensemble.methods = "lm")

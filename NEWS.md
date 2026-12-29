@@ -1,5 +1,21 @@
 # MLbalance (development version)
 
+## The combined p-value is now exact
+
+* `fastcpt()` and `probe()`: the overall p-value from two or more classifiers
+  (`comb.method = "min"` or `"fisher"`) was slightly too small. Each
+  permutation's p-values were ranked among the permutations only, while the
+  data's counted the data too. With `"min"` over K classifiers the
+  false-rejection rate could exceed `alpha` by up to (K - 1)/(`perm.N` + 1):
+  0.003 for `probe()` at the default 1,000 permutations, more with fewer
+  (about 0.075 instead of 0.05 at `perm.N = 99` in simulation). With `"fisher"`
+  simulated rates were not raised, but the same bound was not guaranteed. Every
+  labelling, the data's and each permutation's, is now ranked among all
+  `perm.N + 1` by one formula, which keeps the false-rejection rate at or below
+  `alpha` for any statistics, with ties, at any `perm.N`. Overall p-values can
+  be slightly larger than before; the classifiers' own p-values (`pvals`,
+  `views`) and single-classifier calls are unchanged.
+
 ## `probe()`, the recommended balance test
 
 * New `probe(X, W)`: PROBE, the Permutation Review Of Balance in Experiments.

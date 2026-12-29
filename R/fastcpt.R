@@ -325,17 +325,22 @@ function (Z, T, leaveout = 0, class.methods = "ferns", metric = NULL,
     }
     pvals = rep(NA, ncol(nulldist))
     names(pvals) = colnames(nulldist)
-    nullpvaldist = matrix(NA, perm.N, ncol(nulldist))
-    colnames(nullpvaldist) = names(pvals)
     # Compute p-values with +1 correction to avoid p = 0 (Phipson & Smyth 2010)
     for (method.i in seq_len(ncol(nulldist))) {
         pvals[method.i] = (sum(nulldist[, method.i] >= teststat[method.i]) + 1) / (perm.N + 1)
-        nullpvaldist[, method.i] = 1 - (rank(nulldist[, method.i],
-            ties.method = "min") - 1)/perm.N
     }
-    nullcombpvaldist = apply(nullpvaldist[, comb.methods, drop = FALSE],
-        1, comb.method)
-    pval = (sum(nullcombpvaldist <= comb.method(pvals[comb.methods])) + 1) / (perm.N + 1)
+    # The combined p-value. Each labelling, the data's and every permutation's,
+    # gets its p-value among all perm.N + 1 of them, by one formula, and the
+    # data's combined value is then judged against the permutations'. Ranking
+    # the permutations among themselves only, without the data's labelling,
+    # makes the combined p-value too small with two or more classifiers.
+    .pooled.pvals = function(method.i)
+        1 - (rank(c(teststat[method.i], nulldist[, method.i]), ties.method = "min",
+                  na.last = "keep") - 1) / (perm.N + 1)
+    allpvaldist = vapply(seq_len(ncol(nulldist)), .pooled.pvals, numeric(perm.N + 1))
+    colnames(allpvaldist) = names(pvals)
+    allcombpvaldist = apply(allpvaldist[, comb.methods, drop = FALSE], 1, comb.method)
+    pval = (sum(allcombpvaldist[-1L] <= allcombpvaldist[1L]) + 1) / (perm.N + 1)
     if (anyNA(pvals))
         warning("The test statistic is NA for the data or for some permutations, so the p-value is NA. ",
                 "Common causes: too few trees or ferns for every unit to get an out-of-bag prediction, ",
