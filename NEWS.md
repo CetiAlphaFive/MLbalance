@@ -1,5 +1,18 @@
 # MLbalance (development version)
 
+## Works with roadrunner 0.0.0.9104
+
+* MLbalance now requires roadrunner 0.0.0.9104. Its forests try more covariates
+  at each split when there are few of them: at least two for classification
+  (one before, with two or three covariate columns), and the larger of
+  `ceiling(sqrt(p))` and `floor(p / 3)` for regression. For the same seed,
+  `fastcpt()` with `"forest"` or `"forest.gini"`, and `probe()`, give different
+  p-values with two or three covariate columns. In `balance()`, the IPW and AIPW
+  estimates of block designs can move slightly with up to 11 columns.
+  Pass `classifier.args = list(mtry = 1)` to `fastcpt()` for the old forests.
+* The forests always use `roadrunner::frf_many()`, where it takes the settings
+  asked for; the fallback for a roadrunner without it is gone.
+
 ## The combined p-value is now exact
 
 * `fastcpt()` and `probe()`: the overall p-value from two or more classifiers

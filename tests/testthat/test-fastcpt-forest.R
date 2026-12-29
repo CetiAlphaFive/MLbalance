@@ -112,3 +112,19 @@ test_that("forest.gini defaults to the OOB rate alone and joins an ensemble", {
   expect_false(is.na(three$pval))
   expect_output(print(summary(ens)), "Gini")
 })
+
+test_that("with two covariates the forests grown together equal those grown one at a time", {
+  # roadrunner's default `mtry` changed for few covariates (0.0.0.9101), in
+  # frf() and frf_many() alike. An argument that
+  # frf_many() lacks (honesty) keeps the one-at-a-time loop.
+  d <- forest_data(n = 100)
+  run <- function(...) fastcpt(d$Z[, 1:2], d$W, class.methods = "forest", perm.N = 20,
+                               progress = FALSE, ...)
+  together <- run(metric = "probability")
+  single <- run(metric = "probability", classifier.args = list(honesty = FALSE))
+  expect_equal(together$teststat, single$teststat)
+  expect_equal(together$nulldist, single$nulldist)
+  # two covariates drawn per split, not one
+  expect_identical(together$nulldist,
+                   run(metric = "probability", classifier.args = list(mtry = 2))$nulldist)
+})

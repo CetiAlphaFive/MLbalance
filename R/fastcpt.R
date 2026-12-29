@@ -559,7 +559,7 @@ function (method, classifier.args = list(), ferns.classes = FALSE, raw.fit = FAL
             # of log-odds over 500 ferns, so their softmax is 0 or 1 to machine
             # precision; roadrunner calibrates them on the out-of-bag scores.
             # Logistic by default. roadrunner holds its slope at zero or above
-            # from 0.0.0.9076 (the version DESCRIPTION requires): before that a
+            # from 0.0.0.9076 on (DESCRIPTION requires a later one): before that a
             # reversed fit turned out-of-bag scores that predict the wrong arm
             # (half of all permuted labellings) into apparent signal, which
             # cost power.
@@ -759,8 +759,8 @@ function (method, classifier.args = list(), leaveout = 0)
             y <- as.integer(T) - 1L
             # Folds are drawn from R's random number stream, so R.seed
             # reproduces them. One thread: the fits are small.
-            fit <- roadrunner::enet(x = X, y = y, alpha = en_alpha, nfolds = n_folds,
-                                    nthreads = 1L)
+            fit <- roadrunner::enet(x = X, y = y, family = "binomial", alpha = en_alpha,
+                                    nfolds = n_folds, nthreads = 1L)
             list(fit = fit, cols = colnames(X), fill = fill)
         }
     }
@@ -869,11 +869,10 @@ function (method, classifier.args = list(), leaveout = 0)
 #'
 #' At leaveout = 0 a forest method needs one forest per labelling of the same
 #' covariates, and only its out-of-bag class probabilities.
-#' `roadrunner::frf_many()` (roadrunner 0.0.0.9081) grows many such forests in
-#' one call, one fit per thread, each identical to the `roadrunner::frf()` fit
-#' with the same seed. Returns NULL when the loop of single fits has to stay:
-#' no forest method, a roadrunner without `frf_many()`, a forwarded forest
-#' argument that `frf_many()` does not have (weights, honesty, a "0x" seed,
+#' `roadrunner::frf_many()` grows many such forests in one call, one fit per
+#' thread, each identical to the `roadrunner::frf()` fit with the same seed.
+#' Returns NULL when the loop of single fits has to stay: no forest method, a
+#' forwarded forest argument that `frf_many()` does not have (weights, honesty, a "0x" seed,
 #' ...) or refuses (`respect.unordered.factors = "order"`, class-wise
 #' `sample.fraction` or `min.bucket`, other split rules, an invalid value:
 #' the loop then reports it as before), or data so large that fewer fits than
@@ -890,8 +889,7 @@ function (method, classifier.args = list(), leaveout = 0)
                                Z, T, frames, perm.N) {
     idx <- which(class.methods %in% c("forest", "forest.gini"))
     if (!length(idx)) return(NULL)
-    if (!exists("frf_many", envir = asNamespace("roadrunner"), inherits = FALSE)) return(NULL)
-    frf_many <- get("frf_many", envir = asNamespace("roadrunner"), inherits = FALSE)
+    frf_many <- roadrunner::frf_many
 
     n <- nrow(Z); K <- nlevels(T); B <- perm.N + 1L
     ens <- match(ensemble.methods, class.methods)
