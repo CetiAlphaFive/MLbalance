@@ -7,21 +7,21 @@ probe_data <- function(n = 160, seed = 1) {
   list(X = X, W = rbinom(n, 1, 0.5))
 }
 
-test_that("probe() is the four-view fastcpt() call", {
+test_that("probe() is the five-view fastcpt() call", {
   d <- probe_data()
   p <- probe(d$X, d$W, perm.N = 50, progress = FALSE)
   f <- suppressWarnings(fastcpt(d$X, d$W,
-    class.methods = c("forest", "forest.gini", "ferns", "marginal", "lm", "marginal2"),
+    class.methods = c("forest", "forest.gini", "ferns", "marginal", "lm", "bgam", "marginal2"),
     metric = "probability", ensemble.methods = c("forest", "forest.gini", "ferns"),
-    comb.methods = c("ensemble", "marginal", "lm", "marginal2"), comb.method = "min",
+    comb.methods = c("ensemble", "marginal", "lm", "bgam", "marginal2"), comb.method = "min",
     perm.N = 50, progress = FALSE))
   expect_identical(p$pval, f$pval)
   expect_identical(p$pvals, f$pvals)
   expect_identical(p$teststat, f$teststat)
   expect_equal(p$nulldist, f$nulldist, tolerance = 1e-12)
   expect_s3_class(p, c("probe", "fastcpt"), exact = TRUE)
-  expect_identical(unname(p$views), unname(f$pvals[c("ensemble", "marginal", "lm", "marginal2")]))
-  expect_length(p$views, 4L)
+  expect_identical(unname(p$views), unname(f$pvals[c("ensemble", "marginal", "lm", "bgam", "marginal2")]))
+  expect_length(p$views, 5L)
 })
 
 test_that("probe() does not advise imputing missing values", {
@@ -29,7 +29,7 @@ test_that("probe() does not advise imputing missing values", {
   expect_no_warning(probe(d$X, d$W, perm.N = 20, progress = FALSE))
 })
 
-test_that("probe() prints its name and the four checks, and summary() and plot() work", {
+test_that("probe() prints its name and the five checks, and summary() and plot() work", {
   d <- probe_data()
   p <- probe(d$X, d$W, perm.N = 20, progress = FALSE)
   out <- capture.output(print(p))
@@ -106,4 +106,17 @@ test_that("probe() takes labelled columns from Stata and SPSS files", {
 test_that("probe() is a fixed setup: custom classifiers go through fastcpt()", {
   d <- probe_data()
   expect_error(probe(d$X, d$W, class.methods = "lm"), "unused argument")
+})
+
+test_that("probe() sees arms that differ along a curve", {
+  # same mean, same variance and covariances: only the shape differs
+  set.seed(6)
+  n <- 200
+  X <- as.data.frame(matrix(rnorm(n * 5), n))
+  W <- rep(0:1, each = n / 2)
+  X$V1[W == 1] <- sample(c(-1, 1), n / 2, TRUE) * sqrt(0.9) + rnorm(n / 2, sd = sqrt(0.1))
+  p <- probe(X, W, perm.N = 100, progress = FALSE)
+  expect_lt(p$views[["Smooth curves"]], 0.05)
+  expect_gt(p$views[["Linear model"]], 0.05)
+  expect_lt(p$pval, 0.05)
 })

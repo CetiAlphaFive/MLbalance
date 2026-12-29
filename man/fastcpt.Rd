@@ -42,7 +42,7 @@ fastcpt(
 
 \item{leaveout}{The number of observations from each treatment group to include in the test set. If 0, no data is left out and the in-sample test statistic is used. (See note below.) If an integer greater than or equal to 1, the number of observations from each treatment group to leave out. Values between 0 and 1 are converted to \code{ceiling(min(table(T))*leaveout)}. Must be smaller than the smallest treatment group.}
 
-\item{class.methods}{A character vector of the different classification methods to use. Can be "forest", "forest.gini", "ferns", "glmnet2", "lm", "marginal", "marginal2", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well.}
+\item{class.methods}{A character vector of the different classification methods to use. Can be "forest", "forest.gini", "ferns", "glmnet2", "lm", "marginal", "marginal2", "bgam", "rpart", "lda", or "qda". Default is "ferns" which is fast and handles interactions well.}
 
 \item{metric}{Which test statistic to use. Can be "rate" (classification
 accuracy), "mse", "logscore", or "probability". If left \code{NULL} (the
@@ -58,7 +58,7 @@ be supplied.}
 
 \item{ensemble.metric}{Which test statistic to use for an ensemble classifier composed of the individual classifiers named in \code{ensemble.methods}. Can be "vote", "mean.mse", "mean.log", or "mean.prob" (default, recommended).}
 
-\item{ensemble.methods}{Which of the classifiers in \code{class.methods} the ensemble classifier averages. Defaults to all of them. A subset lets the remaining classifiers enter the overall p-value on their own through \code{comb.methods}: for example \code{class.methods = c("forest", "forest.gini", "ferns", "marginal")}, \code{ensemble.methods = c("forest", "forest.gini", "ferns")}, \code{comb.methods = c("ensemble", "marginal")} and \code{comb.method = "min"} take the smaller of two p-values, one from the ensemble of the three learners and one from the best single covariate. Adding \code{"lm"} and \code{"marginal2"} to \code{class.methods} and \code{comb.methods} gives four views: the learners' ensemble, the best single covariate, all covariates jointly, and the best single second moment.}
+\item{ensemble.methods}{Which of the classifiers in \code{class.methods} the ensemble classifier averages. Defaults to all of them. A subset lets the remaining classifiers enter the overall p-value on their own through \code{comb.methods}: for example \code{class.methods = c("forest", "forest.gini", "ferns", "marginal")}, \code{ensemble.methods = c("forest", "forest.gini", "ferns")}, \code{comb.methods = c("ensemble", "marginal")} and \code{comb.method = "min"} take the smaller of two p-values, one from the ensemble of the three learners and one from the best single covariate. Adding \code{"lm"}, \code{"bgam"} and \code{"marginal2"} to \code{class.methods} and \code{comb.methods} gives five views, the setup of \code{\link{probe}}: the learners' ensemble, the best single covariate, all covariates jointly, smooth curves, and the best single second moment.}
 
 \item{paired}{Do a paired permutation test. The data Z must be ordered such that the first observation with T==1 is paired with the first observation with T==2, the second observation with T==1 is paired with the second observation with T==2, etc. This can be accomplished by either letting the first n/2 rows be the treatment observations, and last n/2 rows being the control observations (in the same order), or by using the first two rows for the first pair, the second two rows for the second pair, etc.}
 
@@ -94,7 +94,8 @@ default, or "isotonic"; see \code{roadrunner::predict.ferns}),
 \code{nfolds} (cross-validation folds for the
 elastic net, default 5), \code{alpha} (elastic net mixing, default 0.5),
 \code{cp} (complexity parameter of the decision tree, default 0.01),
-\code{minbucket} (its minimum leaf size, default 7). LDA and QDA take no tunable
+\code{minbucket} (its minimum leaf size, default 7), \code{mstop} (boosting
+steps of \code{"bgam"}, default 50). LDA and QDA take no tunable
 hyperparameters in this wrapper.
 For \code{class.methods = "forest"} and \code{"forest.gini"}, any argument accepted by
 \code{roadrunner::frf} may additionally be supplied (e.g. \code{splitrule},
@@ -168,6 +169,14 @@ than 5,000 such columns only the squares are used. Under
 \code{metric = "probability"} its fitted values are scored without
 clipping to the unit interval, which makes the test exactly the max-t
 test
+\item \code{"bgam"} — smooth curves: a logistic additive model with one
+spline per column, fitted by a fixed number of boosting steps
+(\code{roadrunner::bgam}). It sees arms that differ along a curve in one or
+more covariates, such as a hump, a step or heavier tails, which the linear
+classifiers miss. Its columns are those of \code{"marginal"}, so missing
+values count as imbalance. With three or more arms it fits one model per
+arm (that arm against the others) and rescales the probabilities to sum
+to one
 \item \code{"rpart"} — CART decision tree (\code{roadrunner::cart})
 \item \code{"lda"} — linear discriminant analysis (\code{roadrunner::lda})
 \item \code{"qda"} — quadratic discriminant analysis (\code{roadrunner::qda})

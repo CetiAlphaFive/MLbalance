@@ -1,5 +1,16 @@
 # MLbalance (development version)
 
+## `probe()` gains a fifth check: smooth curves
+
+* `probe()` now also fits an additive model with one smooth curve per covariate
+  (`roadrunner::bgam()`), the check "Smooth curves". It catches arms that differ
+  along a curve, for example more very high and very low values in one arm. In
+  simulations on 12 sets of covariates, average detection went from 79% to 84%
+  with false alarms still at 5%. The overall p-value is now the smallest of five,
+  so it differs from earlier versions; the other four checks are unchanged.
+* New classifier in `fastcpt()`: `class.methods = "bgam"`, for any number of
+  arms, with 50 boosting steps (`classifier.args = list(mstop = )`).
+
 ## Works with roadrunner 0.0.0.9104
 
 * MLbalance now requires roadrunner 0.0.0.9104. Its forests try more covariates

@@ -93,6 +93,7 @@ summary.fastcpt <- function(object, ...) {
     "lm" = "Linear Probability Model",
     "marginal" = "Best Single Covariate (max-t)",
     "marginal2" = "Best Single Second Moment (max-t)",
+    "bgam" = "Smooth Curves (boosted additive model)",
     "rpart" = "Decision Tree (CART)",
     "lda" = "Linear Discriminant Analysis",
     "qda" = "Quadratic Discriminant Analysis",
